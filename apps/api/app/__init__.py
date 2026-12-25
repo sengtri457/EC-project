@@ -26,6 +26,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     )
 
     from app.routes.admin_auth import admin_auth_bp
+    from app.routes.admin_orders import admin_orders_bp
+    from app.routes.admin_products import admin_products_bp
     from app.routes.health import health_bp
     from app.routes.orders import orders_bp
     from app.routes.products import products_bp
@@ -35,5 +37,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(orders_bp)
     app.register_blueprint(products_bp)
     app.register_blueprint(admin_auth_bp)
+    app.register_blueprint(admin_products_bp)
+    app.register_blueprint(admin_orders_bp)
     register_cli(app)
     return app
