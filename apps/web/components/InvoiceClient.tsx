@@ -1,54 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Order } from "@/types";
-import { getOrderById } from "@/lib/orders";
+import type { KhqrPayload, Order } from "@/types";
 import { downloadInvoice } from "@/lib/downloadInvoice";
 import { toKhr } from "@/lib/cambodiaLocations";
 import OrderStepper from "@/components/OrderStepper";
+import KhqrPaymentPanel from "@/components/KhqrPaymentPanel";
 
 interface InvoiceClientProps {
   orderId: string;
+  initialOrder: Order | null;
+  initialKhqr?: KhqrPayload | null;
 }
 
-export default function InvoiceClient({ orderId }: InvoiceClientProps) {
-  const [order, setOrder] = useState<Order | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    if (!orderId) {
-      setIsLoading(false);
-      return;
-    }
-
-    const found = getOrderById(orderId);
-    if (found) {
-      setOrder(found);
-      setIsLoading(false);
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      const retryFound = getOrderById(orderId);
-      setOrder(retryFound || null);
-      setIsLoading(false);
-    }, 120);
-
-    return () => clearTimeout(timer);
-  }, [orderId]);
-
-  if (isLoading) {
-    return (
-      <div className="mx-auto flex min-h-[50vh] max-w-4xl items-center justify-center px-4 py-16">
-        <div className="flex flex-col items-center gap-3 text-ink-soft">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-ink border-t-transparent" />
-          <p className="text-xs font-mono uppercase tracking-wider">Generating invoice...</p>
-        </div>
-      </div>
-    );
-  }
+export default function InvoiceClient({
+  orderId,
+  initialOrder,
+  initialKhqr = null,
+}: InvoiceClientProps) {
+  const [order, setOrder] = useState<Order | null>(initialOrder);
 
   if (!order) {
     return (
@@ -61,7 +33,7 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
             Order Reference &ldquo;{orderId}&rdquo; Not Found
           </h1>
           <p className="mt-2 text-xs leading-relaxed text-ink-soft font-mono max-w-sm mx-auto">
-            We could not find this order record in your local session.
+            We could not find this order record in the database.
           </p>
           <div className="mt-6 flex items-center justify-center gap-4">
             <Link
@@ -86,44 +58,80 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
   });
 
   const trackingNumber = order.trackingNumber || `KH-${order.id.slice(-7)}`;
-  const shippingCost = typeof order.shippingCost === "number" ? order.shippingCost : 0;
-  
-  const shippingName = order.customer.shippingMethod === "phnom_penh_express"
-    ? "Phnom Penh Express (Same-Day Rider)"
-    : order.customer.shippingMethod === "phnom_penh_standard"
-    ? "Phnom Penh Standard (Next Day Delivery)"
-    : `Provincial Delivery (${order.customer.cityProvince})`;
+  const shippingCost =
+    typeof order.shippingCost === "number" ? order.shippingCost : 0;
 
-  const paymentBadge = order.customer.paymentMethod === "khqr"
-    ? { label: "Paid via KHQR", color: "bg-forest/10 text-forest border-forest/30" }
-    : order.customer.paymentMethod === "cod"
-    ? { label: "Cash on Delivery (Pending)", color: "bg-amber-500/10 text-amber-700 border-amber-500/30" }
-    : { label: "Paid via Card", color: "bg-forest/10 text-forest border-forest/30" };
+  const shippingName =
+    order.customer.shippingMethod === "phnom_penh_express"
+      ? "Phnom Penh Express (Same-Day Rider)"
+      : order.customer.shippingMethod === "phnom_penh_standard"
+        ? "Phnom Penh Standard (Next Day Delivery)"
+        : `Provincial Delivery (${order.customer.cityProvince})`;
+
+  const isPaid = order.paymentStatus === "paid";
+  const paymentMethod = order.customer.paymentMethod || "khqr";
+
+  const paymentBadge =
+    paymentMethod === "khqr"
+      ? isPaid
+        ? {
+            label: "Paid via KHQR",
+            color: "bg-forest/10 text-forest border-forest/30",
+          }
+        : {
+            label: "Awaiting KHQR Payment",
+            color: "bg-amber-500/10 text-amber-700 border-amber-500/30",
+          }
+      : paymentMethod === "cod"
+        ? {
+            label: "Cash on Delivery (Pending)",
+            color: "bg-amber-500/10 text-amber-700 border-amber-500/30",
+          }
+        : {
+            label: "Paid via Card",
+            color: "bg-forest/10 text-forest border-forest/30",
+          };
+
+  const showPendingKhqr =
+    paymentMethod === "khqr" && !isPaid && initialKhqr !== null;
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-      {/* 3-Step Stepper (Hidden on Print) */}
       <div className="no-print">
         <OrderStepper currentStep={3} />
       </div>
 
-      {/* Confirmation & Action Top Bar (Hidden on Print) */}
+      {showPendingKhqr && initialKhqr && (
+        <div className="no-print mb-8">
+          <KhqrPaymentPanel
+            order={order}
+            khqr={initialKhqr}
+            onPaymentConfirmed={(updated) => setOrder(updated)}
+          />
+        </div>
+      )}
+
       <div className="no-print mb-6 border border-border bg-paper p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-forest/10 text-forest text-xs font-bold font-mono">
-            ✓
+            {isPaid || paymentMethod === "cod" ? "✓" : "…"}
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="type-label text-xs uppercase tracking-wider text-ink font-semibold">
-                Order Confirmed
+                {isPaid || paymentMethod === "cod"
+                  ? "Order Confirmed"
+                  : "Order Saved"}
               </h2>
-              <span className={`rounded border px-2 py-0.5 text-[10px] font-mono font-medium uppercase ${paymentBadge.color}`}>
+              <span
+                className={`rounded border px-2 py-0.5 text-[10px] font-mono font-medium uppercase ${paymentBadge.color}`}
+              >
                 {paymentBadge.label}
               </span>
             </div>
             <p className="font-mono text-xs text-ink-soft mt-0.5">
-              Receipt reference <strong className="text-ink">{order.id}</strong> dispatched to {order.customer.phone}
+              Receipt reference <strong className="text-ink">{order.id}</strong>{" "}
+              for {order.customer.email}
             </p>
           </div>
         </div>
@@ -134,15 +142,6 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
             onClick={() => window.print()}
             className="type-label inline-flex items-center justify-center border border-border bg-canvas px-4 py-2 text-xs uppercase tracking-wider text-ink hover:border-ink hover:bg-paper transition-colors cursor-pointer"
           >
-            <svg
-              className="mr-1.5 h-3.5 w-3.5 text-ink-soft"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-            </svg>
             Print Invoice Only
           </button>
 
@@ -151,30 +150,14 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
             onClick={() => downloadInvoice(order)}
             className="type-label inline-flex items-center justify-center gap-1.5 bg-ink px-4 py-2 text-xs uppercase tracking-wider text-paper hover:bg-ink-soft transition-colors cursor-pointer font-semibold shadow-xs"
           >
-            <svg
-              className="h-3.5 w-3.5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-              />
-            </svg>
             <span>Download Invoice (.html)</span>
           </button>
         </div>
       </div>
 
-      {/* ISOLATED PRINTABLE INVOICE CARD (Only this card prints!) */}
       <div className="printable-invoice-card border border-border bg-paper shadow-sm overflow-hidden">
-        {/* Brand Header with Logo */}
         <div className="border-b-2 border-ink p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6 bg-paper">
           <div className="flex items-center gap-4">
-            {/* Prominent Official Logo */}
             <div className="relative h-12 w-14 shrink-0 bg-canvas/60 p-1 border border-border flex items-center justify-center">
               <Image
                 src="/images/logoDevs.png"
@@ -188,7 +171,10 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
             <div>
               <div className="flex items-baseline gap-2">
                 <span className="type-display text-2xl font-bold tracking-tight text-ink">
-                  Clothes<span className="text-xs align-super font-sans text-ink-soft">™</span>
+                  Clothes
+                  <span className="text-xs align-super font-sans text-ink-soft">
+                    ™
+                  </span>
                 </span>
                 <span className="text-xs font-mono tracking-widest text-ink-soft uppercase">
                   Apparel Co.
@@ -204,12 +190,13 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
             <span className="text-[10px] uppercase tracking-widest text-ink-soft block">
               Invoice Reference
             </span>
-            <span className="text-sm font-bold text-ink mt-0.5 block">{order.id}</span>
+            <span className="text-sm font-bold text-ink mt-0.5 block">
+              {order.id}
+            </span>
             <span className="text-ink-soft mt-1 block">{formattedDate}</span>
           </div>
         </div>
 
-        {/* Key Info Strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 border-b border-border bg-canvas/30 divide-y md:divide-y-0 divide-x divide-border">
           <div className="p-4">
             <span className="type-label text-[10px] uppercase tracking-wider text-ink-soft block">
@@ -232,25 +219,32 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
               Payment Method
             </span>
             <span className="text-xs font-medium text-ink mt-0.5 block uppercase">
-              {order.customer.paymentMethod === "khqr"
+              {paymentMethod === "khqr"
                 ? "KHQR (Bakong / ABA)"
-                : order.customer.paymentMethod === "cod"
-                ? "Cash on Delivery"
-                : "Card Payment"}
+                : paymentMethod === "cod"
+                  ? "Cash on Delivery"
+                  : "Card Payment"}
             </span>
           </div>
           <div className="p-4">
             <span className="type-label text-[10px] uppercase tracking-wider text-ink-soft block">
-              Payment Status
+              Order / Payment
             </span>
-            <span className="text-xs font-semibold text-forest mt-0.5 inline-flex items-center gap-1 font-mono">
-              <span className="h-1.5 w-1.5 rounded-full bg-forest" />
-              {order.customer.paymentMethod === "cod" ? "Due at Delivery" : "Paid"}
+            <span className="text-xs font-semibold text-ink mt-0.5 inline-flex items-center gap-1 font-mono uppercase">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isPaid ? "bg-forest" : "bg-amber-500"
+                }`}
+              />
+              {isPaid
+                ? "Paid"
+                : paymentMethod === "cod"
+                  ? "Due at Delivery"
+                  : "Pending"}
             </span>
           </div>
         </div>
 
-        {/* Customer & Delivery Address Details */}
         <div className="grid grid-cols-1 md:grid-cols-2 border-b border-border divide-y md:divide-y-0 md:divide-x divide-border p-6 sm:p-8 gap-6 md:gap-8">
           <div>
             <span className="type-label text-[10px] uppercase tracking-widest text-ink-soft block mb-2">
@@ -263,7 +257,9 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
             {order.customer.sangkatCommune && (
               <p className="text-xs text-ink-soft">
                 Sangkat {order.customer.sangkatCommune}
-                {order.customer.khanDistrict ? `, Khan ${order.customer.khanDistrict}` : ""}
+                {order.customer.khanDistrict
+                  ? `, Khan ${order.customer.khanDistrict}`
+                  : ""}
               </p>
             )}
             <p className="text-xs text-ink-soft">
@@ -285,7 +281,10 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
             </p>
             {order.customer.telegram && (
               <p className="text-xs font-mono text-ink mt-1">
-                Telegram: <strong className="text-ctrl-red">{order.customer.telegram}</strong>
+                Telegram:{" "}
+                <strong className="text-ctrl-red">
+                  {order.customer.telegram}
+                </strong>
               </p>
             )}
             {order.customer.email && (
@@ -295,14 +294,13 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
             )}
             {order.customer.orderNotes && (
               <div className="mt-3 border border-border bg-canvas p-2.5 text-[11px] font-mono text-ink-soft">
-                <span className="font-semibold text-ink">Customer Notes:</span> &ldquo;
-                {order.customer.orderNotes}&rdquo;
+                <span className="font-semibold text-ink">Customer Notes:</span>{" "}
+                &ldquo;{order.customer.orderNotes}&rdquo;
               </div>
             )}
           </div>
         </div>
 
-        {/* Itemized Table (NO ITEM IMAGES, CLEAN TYPOGRAPHY) */}
         <div className="p-6 sm:p-8">
           <span className="type-label text-[10px] uppercase tracking-widest text-ink-soft block mb-3">
             Itemized Order Slip
@@ -315,13 +313,18 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
                   <th className="py-2.5 px-4 font-semibold">SKU</th>
                   <th className="py-2.5 px-4 font-semibold">Item Description</th>
                   <th className="py-2.5 px-4 text-center font-semibold">Qty</th>
-                  <th className="py-2.5 px-4 text-right font-semibold">Unit Price</th>
+                  <th className="py-2.5 px-4 text-right font-semibold">
+                    Unit Price
+                  </th>
                   <th className="py-2.5 px-4 text-right font-semibold">Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {order.items.map((item) => (
-                  <tr key={item.productId} className="hover:bg-canvas/20 transition-colors">
+                {order.items.map((item, idx) => (
+                  <tr
+                    key={`${item.productId}-${idx}`}
+                    className="hover:bg-canvas/20 transition-colors"
+                  >
                     <td className="py-3 px-4 font-mono text-ink-soft text-[11px]">
                       CLO-{item.productId.toString().padStart(4, "0")}
                     </td>
@@ -343,17 +346,18 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
             </table>
           </div>
 
-          {/* Totals Section with Dual Currency (USD & KHR) */}
           <div className="mt-6 border-t border-border pt-6 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-6">
             <div className="text-xs font-mono text-ink-soft max-w-sm space-y-1">
               <p className="font-semibold text-ink text-[11px] uppercase tracking-wider">
                 Certified Store Invoice
               </p>
               <p className="text-[11px] leading-relaxed">
-                Thank you for your order. For assistance or exchange inquiries, reach our team via Telegram or telephone.
+                Thank you for your order. For assistance or exchange inquiries,
+                reach our team via Telegram or telephone.
               </p>
               <p className="text-[10px] text-ink-soft pt-1">
-                Clothes™ Cambodia &bull; Contact: 012 345 678 &bull; Telegram: @clothescambodia
+                Clothes™ Cambodia &bull; Contact: 012 345 678 &bull; Telegram:
+                @clothescambodia
               </p>
             </div>
 
@@ -365,7 +369,9 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
               <div className="flex justify-between text-ink-soft">
                 <span>Delivery Fee</span>
                 <span className="text-ink">
-                  {shippingCost === 0 ? "FREE" : `$${shippingCost.toFixed(2)} USD`}
+                  {shippingCost === 0
+                    ? "FREE"
+                    : `$${shippingCost.toFixed(2)} USD`}
                 </span>
               </div>
               <div className="border-t-2 border-ink pt-3 flex justify-between items-baseline">
@@ -381,14 +387,15 @@ export default function InvoiceClient({ orderId }: InvoiceClientProps) {
                   <span className="type-display text-2xl font-bold text-ink">
                     ${order.total.toFixed(2)}
                   </span>
-                  <span className="block text-[10px] font-mono text-ink-soft">USD</span>
+                  <span className="block text-[10px] font-mono text-ink-soft">
+                    USD
+                  </span>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Footer Navigation bar (Hidden on Print) */}
         <div className="no-print border-t border-border bg-canvas/30 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <Link
             href="/catalog"

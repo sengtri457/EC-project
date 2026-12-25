@@ -1,10 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
-import { CartItem } from "@/types";
+import type { CartItem } from "@/types";
 import { useCart } from "@/context/CartContext";
-import { getProductById } from "@/data/products";
 
 interface CartItemRowProps {
   item: CartItem;
@@ -12,8 +10,7 @@ interface CartItemRowProps {
 
 export default function CartItemRow({ item }: CartItemRowProps) {
   const { updateQty, removeItem, toggleSelectItem } = useCart();
-  const product = getProductById(item.productId);
-  const maxStock = product ? product.stock : 99;
+  const maxStock = item.maxStock ?? 99;
 
   const isSelected = item.selected !== false;
   const lineTotal = Number((item.price * item.quantity).toFixed(2));
@@ -26,9 +23,7 @@ export default function CartItemRow({ item }: CartItemRowProps) {
           : "border-border/60 bg-paper/60 opacity-75"
       }`}
     >
-      {/* Product Image & Info with Checkbox */}
       <div className="flex items-center gap-4">
-        {/* Selection Checkbox */}
         <label
           className="flex items-center justify-center cursor-pointer p-1 -m-1"
           title={isSelected ? "Unselect to checkout later" : "Select to checkout"}
@@ -64,17 +59,18 @@ export default function CartItemRow({ item }: CartItemRowProps) {
             )}
           </div>
           <p className="mt-1 text-xs text-ink-soft font-mono">
-            Unit Price: <span className="font-semibold text-ink">${item.price.toFixed(2)}</span>
+            Unit Price:{" "}
+            <span className="font-semibold text-ink">
+              ${item.price.toFixed(2)}
+            </span>
           </p>
           <span className="text-[11px] text-ink-soft font-mono">
-            Available Batch: {maxStock} units
+            Available Stock: {maxStock} units
           </span>
         </div>
       </div>
 
-      {/* Stepper, Total, and Remove */}
       <div className="flex items-center justify-between sm:justify-end gap-6 border-t border-border pt-3 sm:border-0 sm:pt-0">
-        {/* Minimalist Stepper */}
         <div className="flex h-9 items-center border border-ink bg-paper">
           <button
             type="button"
@@ -110,7 +106,7 @@ export default function CartItemRow({ item }: CartItemRowProps) {
           <button
             type="button"
             onClick={() => removeItem(item.productId)}
-            className="mt-0.5 text-[11px] font-mono text-ink-soft hover:text-ctrl-red transition-colors underline"
+            className="mt-0.5 text-[11px] font-mono text-ink-soft hover:text-ctrl-red transition-colors underline cursor-pointer"
           >
             Remove
           </button>
