@@ -81,7 +81,6 @@ export default function CatalogFilterDrawer({
   sortBy,
   onSortChange,
   filteredCount,
-  totalCount,
   onReset,
 }: CatalogFilterDrawerProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -198,7 +197,11 @@ export default function CatalogFilterDrawer({
             </span>
             <select
               value={sortBy}
-              onChange={(e) => onSortChange(e.target.value as any)}
+              onChange={(e) =>
+                onSortChange(
+                  e.target.value as "featured" | "price-asc" | "price-desc"
+                )
+              }
               className="h-10 px-2.5 text-xs font-mono border border-border-strong bg-paper text-ink outline-none cursor-pointer hover:border-ink transition-colors w-full sm:w-auto"
             >
               <option value="featured">Featured</option>

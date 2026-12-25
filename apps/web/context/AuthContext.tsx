@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useReducer, useEffect } from "react";
 import { User } from "@/types";
 import { getStorageItem, setStorageItem, removeStorageItem } from "@/lib/storage";
 
@@ -50,16 +50,38 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+type AuthState = {
+  user: User | null;
+  isLoaded: boolean;
+};
+
+type AuthAction =
+  | { type: "LOAD"; payload: User | null }
+  | { type: "SET_USER"; payload: User }
+  | { type: "LOGOUT" };
+
+function authReducer(state: AuthState, action: AuthAction): AuthState {
+  switch (action.type) {
+    case "LOAD":
+      return { user: action.payload, isLoaded: true };
+    case "SET_USER":
+      return { ...state, user: action.payload };
+    case "LOGOUT":
+      return { ...state, user: null };
+    default:
+      return state;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [state, dispatch] = useReducer(authReducer, {
+    user: null,
+    isLoaded: false,
+  });
 
   useEffect(() => {
     const saved = getStorageItem<User | null>(AUTH_USER_KEY, null);
-    if (saved) {
-      setUser(saved);
-    }
-    setIsLoaded(true);
+    dispatch({ type: "LOAD", payload: saved });
   }, []);
 
   const login = async (email: string, name?: string) => {
@@ -80,34 +102,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
     };
 
-    setUser(targetUser);
+    dispatch({ type: "SET_USER", payload: targetUser });
     setStorageItem(AUTH_USER_KEY, targetUser);
     return { success: true };
   };
 
   const loginWithDemo = (demoIndex = 0) => {
     const target = DEMO_USERS[demoIndex] || DEMO_USERS[0];
-    setUser(target);
+    dispatch({ type: "SET_USER", payload: target });
     setStorageItem(AUTH_USER_KEY, target);
   };
 
   const logout = () => {
-    setUser(null);
+    dispatch({ type: "LOGOUT" });
     removeStorageItem(AUTH_USER_KEY);
   };
 
   const updateUser = (updatedFields: Partial<User>) => {
-    if (!user) return;
-    const nextUser = { ...user, ...updatedFields };
-    setUser(nextUser);
+    if (!state.user) return;
+    const nextUser = { ...state.user, ...updatedFields };
+    dispatch({ type: "SET_USER", payload: nextUser });
     setStorageItem(AUTH_USER_KEY, nextUser);
   };
 
   return (
     <AuthContext.Provider
       value={{
-        user,
-        isLoaded,
+        user: state.user,
+        isLoaded: state.isLoaded,
         login,
         loginWithDemo,
         logout,
