@@ -1,0 +1,30 @@
+from pathlib import Path
+from dotenv import load_dotenv
+from flask import Flask
+from flask_cors import CORS
+from app.config import build_config
+from app.extensions import db, migrate
+
+
+def create_app(test_config: dict | None = None) -> Flask:
+    # Load apps/api/.env before reading config so env overrides always apply.
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    load_dotenv(env_path)
+
+    app = Flask(__name__)
+    app.config.from_mapping(build_config())
+    if test_config:
+        app.config.update(test_config)
+
+    db.init_app(app)
+    migrate.init_app(app, db)
+    CORS(
+        app,
+        resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}},
+        supports_credentials=True,
+    )
+
+    from app.routes.health import health_bp
+
+    app.register_blueprint(health_bp)
+    return app
