@@ -1,200 +1,213 @@
-# 🌿 Clothes™ — Accessible Conscious Luxury
+# Clothes™ Shop
 
-<div align="center">
+Full-stack e-commerce monorepo pairing a **Next.js 16 (App Router SSR)** storefront and admin portal (`apps/web`) with a **Flask 3.1** REST API (`apps/api`), **PostgreSQL 18** (3NF normalized schema), and hybrid **Bakong KHQR** payment support (`bakong-khqr`).
 
-[![Next.js](https://img.shields.io/badge/Next.js-16.4.2-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
-[![React](https://img.shields.io/badge/React-19.3.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
+## Overview
 
-<p align="center">
-  <strong>"Minimalism in Everyday Wear"</strong><br />
-  A contemporary, editorial-inspired e-commerce storefront engineered with Next.js App Router, React 19, TypeScript, and Tailwind CSS v4.
-</p>
+**Clothes™ Shop** delivers:
 
-**[Explore Features](#-key-features)** • **[Architecture](#-architecture--rendering-strategy)** • **[Quick Start](#-getting-started)** • **[Project Structure](#-project-structure)**
+- **Public Storefront (Server-Side Rendered):** Home page product grid (Name, Price, Description, Thumbnail, View Details, Add to Cart), full catalog with search/filter/sort, and Product Detail pages with live stock status, quantity selector, Open Graph metadata, and Facebook/Telegram/Copy share actions.
+- **Cart & Guest Checkout:** Persistent shopping bag drawer and `/cart` page with unified pricing (`$30` free Phnom Penh shipping threshold, VAT-included totals), required guest checkout fields (Full Name, Email Address, Phone Number, Shipping Address), and atomic stock validation/decrement in PostgreSQL.
+- **Hybrid Bakong KHQR Payments:** Generates EMVCo-compliant KHQR strings with `bakong-khqr` on the server and renders scannable QR codes with `qrcode.react`. Supports **Demo Mode** (instant confirmation endpoint for local grading) and **Live Mode** (Bakong API verification polling).
+- **DB-Backed Order Confirmation (SSR):** `/invoice/[orderId]` loads orders directly from PostgreSQL on the server with printable layout and standalone HTML invoice download.
+- **Login-Protected Admin Portal:** Session-authenticated `/admin` interface styled in the `Clothes™` editorial design system covering Admin Login (`/admin/login`), Product CRUD with live Image URL preview (`/admin/products`, `/admin/products/new`, `/admin/products/[id]/edit`), and Order History & Details with status updates (`/admin/orders`, `/admin/orders/[id]`).
 
-</div>
+## Architecture & Rendering Strategy
 
----
+Browser requests hit Next.js on `http://localhost:3000`. Next.js Server Components call Flask directly via `API_INTERNAL_URL` with `cache: "no-store"` for live SSR, and client requests to `/api/*` are proxied to Flask via `rewrites()` in `apps/web/next.config.ts` so session cookies stay same-origin.
 
-## 📖 Overview
+| Route | Rendering | Purpose |
+| :--- | :---: | :--- |
+| `/` | Dynamic SSR (`ƒ`) | Featured lookbook and live product grid from PostgreSQL |
+| `/catalog` | Dynamic SSR (`ƒ`) | Full active catalog with filtering, search, and sorting |
+| `/products/[id]` | Dynamic SSR (`ƒ`) | Product details, stock status, OG tags, Facebook/Telegram share |
+| `/invoice/[orderId]` | Dynamic SSR (`ƒ`) | DB-backed order confirmation and printable/downloadable invoice |
+| `/cart` | Client (`○`) | Shopping bag management synced in `localStorage` |
+| `/checkout` | Client (`○`) | Guest checkout form, shipping calculation, and KHQR payment panel |
+| `/login` | Client (`○`) | Storefront customer account view |
+| `/admin` | Redirect (`307`) | Temporary HTTP `307` redirect to `/admin/products` |
+| `/admin/login` | Client (`○`) | Administrator session sign-in |
+| `/admin/products` | Client (`○`) | Product table (ID, Name, Price, Stock, Status) with search and delete |
+| `/admin/products/new` | Client (`○`) | Create product form with live Image URL preview |
+| `/admin/products/[id]/edit` | Dynamic (`ƒ`) | Edit product record and Active/Inactive visibility |
+| `/admin/orders` | Client (`○`) | Order history table (Order ID, Customer, Phone, Total, Status, Date) |
+| `/admin/orders/[id]` | Dynamic (`ƒ`) | Purchased items, shipping address, payment info, and status updater |
 
-**Clothes™** is a contemporary lifestyle and apparel storefront built around the premise that everyday wear should be intentional, elevated, and timeless. Rejecting disposable fast-fashion and inaccessible ultra-luxury, **Clothes™** delivers an uncompromised standard of **accessible conscious luxury** through tactile fabrics, minimalist silhouettes, and a serene, curated digital shopping experience.
+### Database Schema (3NF)
 
-This project delivers a **complete, full-journey e-commerce application** using Next.js App Router with hybrid rendering strategies (SSG, SSR, CSR). It operates fully self-contained without requiring an external backend or database, leveraging mock local data, persistent browser storage, and client-side document generation.
+PostgreSQL manages 9 normalized application tables via SQLAlchemy 2 and Alembic (`apps/api/migrations/`): `admin_users`, `categories` (self-referencing hierarchy), `capsules`, `products`, `product_sizes`, `customers`, `orders`, `order_items` (with snapshot fields so product deletes preserve order history), and `payments`. See [docs/DATABASE_ERD.md](docs/DATABASE_ERD.md) for the full ERD and constraint details.
 
----
+## Tech Stack
 
-## ✨ Key Features
+- **Frontend (`apps/web`):** Next.js `16.5.3`, React `19.3.0`, TypeScript `5`, Tailwind CSS `v4`, `qrcode.react` `4.2.0`
+- **Backend (`apps/api`):** Flask `3.1+`, SQLAlchemy `2.0+`, Flask-Migrate (Alembic), Flask-CORS, `psycopg[binary]`, `bakong-khqr` `0.7+`, `python-dotenv`, `requests`, `pytest`
+- **Database:** PostgreSQL `18` (local service) or PostgreSQL `16-alpine` via `docker-compose.yml`
+- **Workspace Tooling:** npm scripts + `concurrently`
 
-| Feature                             | Description                                                                                                                                       |
-| :---------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 🪞 **Interactive Clothing Rack**    | Custom interactive garment showcase component with kinetic swinging physics and preview interactions.                                             |
-| 🛍️ **Comprehensive Catalog**        | Product discovery with dynamic category filtering, price sorting, search, and a responsive filter drawer.                                         |
-| 📄 **Dynamic Product Detail (SSR)** | Rich product pages featuring multi-angle imagery, color and size selectors, garment composition, and inventory availability.                      |
-| 🛒 **Cart & Slide-out Drawer**      | Global cart state driven by React Context, featuring real-time item count badges, quantity controls, and slide-over mini-cart drawer.             |
-| 💳 **Seamless Checkout Flow**       | Multi-step checkout with form validation, localized Cambodia delivery options (provinces and districts), coupon discounts, and order calculation. |
-| 🧾 **Offline HTML Invoice Engine**  | Instant client-side generation and download of formatted, standalone HTML invoices with order tracking codes.                                     |
-| 🔐 **Mock Authentication Flow**     | Lightweight authentication state allowing guest and simulated member sign-ins with persistent session state.                                      |
-| 📱 **Responsive Editorial Design**  | Mobile-first layout crafted with high-end editorial typography, muted luxury palette, and fluid transitions.                                      |
-
----
-
-## 🏛️ Architecture & Rendering Strategy
-
-The application demonstrates practical Next.js 16 App Router rendering models by selecting the optimal paradigm for each route:
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                              Clothes™ Shop                             │
-└────────────────────────────────────────────────────────────────────────┘
-          │
-          ├─── [SSG]  /                     Homepage & Featured Lookbook
-          ├─── [SSG]  /catalog              Catalog & Product Browsing
-          ├─── [SSR]  /products/[id]        Dynamic Product Detail Pages
-          ├─── [CSR]  /cart                 Cart Management (localStorage)
-          ├─── [CSR]  /checkout             Order Form & Province Selector
-          └─── [CSR]  /invoice/[orderId]    Invoice Generator & Downloader
-```
-
-| Route                | Rendering | Rationale                                                                     |
-| :------------------- | :-------: | :---------------------------------------------------------------------------- |
-| `/`                  |  **SSG**  | Pre-rendered at build time for instant initial paint and SEO performance.     |
-| `/catalog`           |  **SSG**  | Static product catalog with reactive client-side filtering and sorting.       |
-| `/products/[id]`     |  **SSR**  | Rendered per request on the server to demonstrate dynamic route processing.   |
-| `/cart`              |  **CSR**  | Client-side only; state resides in user's browser `localStorage`.             |
-| `/checkout`          |  **CSR**  | Interactive client form with multi-step inputs, validation, and dynamic fees. |
-| `/invoice/[orderId]` |  **CSR**  | Generates offline-ready printable HTML bills retrieved from order history.    |
-
----
-
-## 🛠️ Tech Stack
-
-- **Framework:** [Next.js 16](https://nextjs.org/) (App Router, Turbopack)
-- **Library:** [React 19](https://react.dev/)
-- **Language:** [TypeScript 5](https://www.typescriptlang.org/) (Strict Mode)
-- **Styling:** [Tailwind CSS v4](https://tailwindcss.com/) with PostCSS
-- **State Management:** React Context API (`CartContext`, `AuthContext`)
-- **Persistence:** Browser `localStorage` (Cart items, active orders, auth session)
-- **Icons & Assets:** Optimized SVGs, WebP images, and custom SVG iconography
-
----
-
-## 📂 Project Structure
+## Monorepo Structure
 
 ```text
-ec-online-shop/
-├── app/                              # Next.js App Router routes & layouts
-│   ├── layout.tsx                    # Root layout with Cart & Auth providers
-│   ├── page.tsx                      # Homepage / Hero / Interactive showcase (SSG)
-│   ├── globals.css                   # Global styles & Tailwind v4 configurations
-│   ├── cart/                         # Cart overview page
-│   ├── catalog/                      # Product catalog with filters
-│   ├── checkout/                     # Checkout & shipping information flow
-│   ├── invoice/[orderId]/            # Order confirmation & printable invoice
-│   ├── login/                        # Member authentication page
-│   └── products/[id]/                # Dynamic product detail page (SSR)
-├── components/                       # Modular UI components
-│   ├── AddToCartButton.tsx           # Interactive cart trigger with state feedback
-│   ├── CartDrawer.tsx                # Slide-over slide-in cart drawer
-│   ├── CartItemRow.tsx               # Cart item listing with quantity stepper
-│   ├── CatalogClient.tsx             # Catalog client state & filter handlers
-│   ├── CatalogFilterDrawer.tsx       # Responsive mobile filter panel
-│   ├── ClothingRack.tsx              # Kinetic clothing rack widget
-│   ├── Footer.tsx                    # Site-wide editorial footer
-│   ├── Header.tsx                    # Sticky navigation bar with cart badge
-│   ├── InvoiceClient.tsx             # Invoice renderer & HTML exporter
-│   ├── NewsletterForm.tsx            # Subscription newsletter input
-│   ├── OrderStepper.tsx              # Checkout progression indicator
-│   ├── OrderSummary.tsx              # Price, shipping, and tax summary card
-│   ├── PiecesList.tsx                # Curated garment grid showcase
-│   ├── ProductCard.tsx               # Product preview card with quick actions
-│   └── Toast.tsx                     # Non-intrusive floating feedback notifications
-├── context/                          # Global state providers
-│   ├── AuthContext.tsx               # Mock authentication state
-│   └── CartContext.tsx               # Global shopping cart logic & sync
-├── data/                             # Mock data layer
-│   └── products.ts                   # Static product inventory, prices, & specs
-├── docs/                             # Brand books, design tokens & specifications
-├── lib/                              # Helper functions & utilities
-│   ├── cambodiaLocations.ts          # Cambodian provinces and districts directory
-│   ├── downloadInvoice.ts            # Client-side file downloader
-│   ├── invoiceTemplate.ts            # Standalone printable HTML invoice template
-│   ├── orders.ts                     # Order calculation & ID generator
-│   ├── storage.ts                    # Safe LocalStorage wrapper utilities
-│   ├── swing-system.ts               # Animation physics for clothing rack
-│   └── validation.ts                 # Form validation utilities
-├── public/                           # Static assets, WebP images, and icons
-├── package.json                      # Dependencies and npm scripts
-├── tsconfig.json                     # TypeScript compiler configuration
-└── next.config.ts                    # Next.js configuration
+EC-project/
+├── apps/
+│   ├── api/
+│   │   ├── app/
+│   │   │   ├── models/          # SQLAlchemy 3NF models (admin, capsule, category, customer, order, payment, product)
+│   │   │   ├── routes/          # health, products, orders, admin_auth, admin_products, admin_orders
+│   │   │   ├── services/        # khqr.py, orders.py, pricing.py
+│   │   │   ├── config.py        # Environment-backed Flask configuration
+│   │   │   ├── extensions.py    # db, migrate, cors singletons
+│   │   │   ├── seed.py          # Idempotent `flask seed` CLI command
+│   │   │   └── seed_data.json   # Exported catalog fixture (26 products, 12 categories, 4 capsules)
+│   │   ├── migrations/          # Alembic schema revisions
+│   │   ├── tests/               # pytest suite
+│   │   ├── pytest.ini
+│   │   ├── requirements.txt
+│   │   ├── wsgi.py
+│   │   └── .env.example
+│   └── web/
+│       ├── app/                 # App Router pages (storefront + /admin portal)
+│       ├── components/          # Storefront UI, KhqrPaymentPanel, ShareButtons, components/admin/*
+│       ├── context/             # CartContext, AuthContext
+│       ├── lib/                 # api.ts, pricing.ts, validation.ts, invoiceTemplate.ts
+│       ├── types/               # Shared TypeScript contracts
+│       ├── next.config.ts       # /api rewrite proxy, /admin 307 redirect, unoptimized remote images
+│       └── package.json
+├── docs/
+│   ├── DATABASE_ERD.md          # 3NF ERD and schema constraints
+│   └── plans/                   # Implementation plan
+├── ANTISLOP.md                  # Code, UI, copy, and verification hygiene rules
+├── CONTRIBUTING.md              # Git branching and PR workflow (`development` base)
+├── docker-compose.yml           # Optional PostgreSQL 16 container
+├── package.json                 # Monorepo scripts
+└── README.md
 ```
 
----
+## Prerequisites
 
-## 🚀 Getting Started
+- **Node.js:** `22+` (with `npm`)
+- **Python:** `3.14` (on Windows, invoke via `py`)
+- **PostgreSQL:** PostgreSQL `18` running locally on port `5432` with a `clothes_shop` database, or Docker Desktop to run `npm run db:up`
 
-### Prerequisites
+## Getting Started
 
-Ensure you have the following installed on your machine:
+### 1. Install Node Dependencies
 
-- **Node.js**: `v20.x` or higher recommended
-- **npm**, **pnpm**, or **yarn**
-
-### 1. Clone & Install
-
-```Shell
-git clone https://github.com/your-username/ec-online-shop.git
-cd ec-online-shop
+```powershell
 npm install
+npm run install:web
 ```
 
-### 2. Run the Development Server
+### 2. Set Up the Flask Virtual Environment
 
-```Shell
+```powershell
+py -m venv apps/api/.venv
+apps\api\.venv\Scripts\pip.exe install -r apps/api/requirements.txt
+```
+
+### 3. Configure Environment Variables
+
+Copy `apps/api/.env.example` to `apps/api/.env` and set your PostgreSQL password, `SECRET_KEY`, and admin credentials:
+
+```powershell
+Copy-Item apps/api/.env.example apps/api/.env
+```
+
+#### Backend Environment Variables (`apps/api/.env`)
+
+| Variable | Example / Default | Purpose |
+| :--- | :--- | :--- |
+| `FLASK_ENV` | `development` | Flask environment mode |
+| `PORT` | `5000` | Flask server port |
+| `SECRET_KEY` | `change-me-in-production-clothes-shop` | Signs Flask admin session cookies |
+| `DATABASE_URL` | `postgresql+psycopg://postgres:postgres@127.0.0.1:5432/clothes_shop` | SQLAlchemy PostgreSQL connection URI |
+| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Allowed frontend origins with credentials |
+| `ADMIN_EMAIL` | `admin@clothes-shop.com` | Seeded admin login email |
+| `ADMIN_PASSWORD` | `Admin123!` | Seeded admin login password |
+| `ADMIN_NAME` | `Clothes Shop Admin` | Seeded admin display name |
+| `BAKONG_ACCOUNT_ID` | `clothes_shop@aclb` | Merchant Bakong account ID encoded in KHQR |
+| `BAKONG_MERCHANT_NAME` | `Clothes Shop` | Merchant name displayed on KHQR card |
+| `BAKONG_MERCHANT_CITY` | `Phnom Penh` | Merchant city encoded in KHQR |
+| `BAKONG_API_BASE_URL` | `https://api-bakong.nbc.gov.kh` | Bakong Open API base URL for live verification |
+| `BAKONG_API_TOKEN` | _(empty in dev)_ | Bakong developer bearer token (enables live mode) |
+| `KHQR_ALLOW_DEMO_CONFIRM` | `true` | Enables demo confirmation endpoint when no live token is set |
+
+#### Optional Frontend Environment Variables (`apps/web/.env.local`)
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `API_INTERNAL_URL` | `http://127.0.0.1:5000` | Server-side Flask origin used by SSR fetches and `/api/*` rewrites |
+| `NEXT_PUBLIC_SITE_URL` | _(window origin fallback)_ | Canonical public origin for Facebook/Telegram share links |
+
+### 4. Start PostgreSQL, Run Migrations, and Seed
+
+If using Docker:
+
+```powershell
+npm run db:up
+```
+
+If using a local PostgreSQL 18 installation, ensure the `clothes_shop` database exists and matches `DATABASE_URL` in `apps/api/.env`.
+
+Apply Alembic migrations and run the idempotent seed script:
+
+```powershell
+Push-Location apps\api
+$env:FLASK_APP = "wsgi:app"
+.\.venv\Scripts\flask.exe db upgrade
+.\.venv\Scripts\flask.exe seed
+Pop-Location
+```
+
+`flask seed` is safe to run multiple times and populates:
+
+- `1` default admin account
+- `12` categories (parent departments and subcategories)
+- `4` capsules
+- `26` active products (sparse IDs `1..45`, matching `apps/web/data/products.ts`, with sequence synced)
+- `107` product size rows
+
+### 5. Run the Development Stack
+
+```powershell
 npm run dev
 ```
 
-Open <http://localhost:3000> in your browser to experience the storefront.
+- **Storefront (Next.js SSR):** http://localhost:3000
+- **Admin Portal:** http://localhost:3000/admin/login
+- **Flask API Health Check:** http://127.0.0.1:5000/api/health
 
-### 3. Build for Production
+## Default Admin Credentials
 
-```Shell
-npm run build
-npm run start
-```
+Seeded from `apps/api/.env` (defaults from `apps/api/.env.example`):
 
----
+- **Login URL:** http://localhost:3000/admin/login
+- **Email:** `admin@clothes-shop.com`
+- **Password:** `Admin123!`
 
-## 📜 Available Scripts
+Change `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `SECRET_KEY` before deploying to any shared or production environment.
 
-| Command         | Action                                                                    |
-| :-------------- | :------------------------------------------------------------------------ |
-| `npm run dev`   | Starts the Next.js local development server with Turbopack.               |
-| `npm run build` | Compiles and builds the production bundle with Next.js webpack/turbopack. |
-| `npm run start` | Boots the pre-built production server.                                    |
-| `npm run lint`  | Runs ESLint to check for code quality and convention violations.          |
+## Bakong KHQR Payment Modes
 
----
+The backend wraps `bakong-khqr` in `apps/api/app/services/khqr.py` to generate EMVCo KHQR payloads (`qr_string` starting with `000201` plus `md5` hash). The frontend renders the code with `qrcode.react` inside `KhqrPaymentPanel.tsx`.
 
-## 🎨 Design System & Palette
+- **Demo Mode (default for local dev/grading):** Leave `BAKONG_API_TOKEN` empty and set `KHQR_ALLOW_DEMO_CONFIRM=true`. Checkout displays the generated KHQR code alongside a confirmation button that calls `POST /api/orders/<order_code>/khqr/confirm-demo` to mark the order and payment as `paid`.
+- **Live Mode:** Provide a valid `BAKONG_API_TOKEN`, keep `BAKONG_API_BASE_URL=https://api-bakong.nbc.gov.kh`, and set `KHQR_ALLOW_DEMO_CONFIRM=false`. Checkout polls `POST /api/orders/<order_code>/khqr/verify` until Bakong confirms settlement.
 
-Clothes™ utilizes an understated, luxury-conscious palette inspired by architectural minimalism and raw textiles:
+## Available Scripts
 
-| Token                  |    Hex    | Role                                                   |
-| :--------------------- | :-------: | :----------------------------------------------------- |
-| **Primary Ink**        | `#000000` | Main headings, primary buttons, high-contrast accents  |
-| **Background Neutral** | `#F9FAFB` | Primary canvas backdrop and soft section dividers      |
-| **Pure Paper**         | `#FFFFFF` | Product cards, modals, and container surfaces          |
-| **Accent Terracotta**  | `#864433` | Brand marks, highlighted tags, luxury accents          |
-| **Subtle Slate**       | `#6B7280` | Secondary copy, metadata, specifications, and captions |
-| **Muted Border**       | `#ECECEC` | Clean hairline strokes and structured dividers         |
+| Command | Action |
+| :--- | :--- |
+| `npm run dev` | Starts Flask API (`:5000`) and Next.js (`:3000`) concurrently |
+| `npm run dev:api` | Starts only the Flask development server |
+| `npm run dev:web` | Starts only the Next.js development server |
+| `npm run build:web` | Builds the Next.js production bundle and prints SSR/static route markers |
+| `npm run lint:web` | Runs ESLint across `apps/web` |
+| `npm run test:api` | Runs the Flask `pytest` suite (`apps/api/tests`) |
+| `npm run db:up` | Starts the PostgreSQL container defined in `docker-compose.yml` |
+| `npm run db:down` | Stops the Docker Compose stack |
+| `Push-Location apps\web; .\node_modules\.bin\tsc.cmd --noEmit; Pop-Location` | Runs strict TypeScript type checking for `apps/web` |
 
----
+## Contributing & Conventions
 
-## 📄 License
-
-This project is licensed under the [MIT License](LICENSE).
-Feel free to use and adapt this codebase for educational and portfolio purposes.
+- Follow the `development` branch PR workflow in [CONTRIBUTING.md](CONTRIBUTING.md) (`main` is never modified directly).
+- Follow code, UI, copy, and verification standards in [ANTISLOP.md](ANTISLOP.md).
