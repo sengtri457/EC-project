@@ -1,0 +1,157 @@
+from decimal import Decimal
+from app.extensions import db
+from app.models import Category, Product
+from app.seed import seed_database
+
+
+def _seed(monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@clothes-shop.com")
+    monkeypatch.setenv("ADMIN_PASSWORD", "TestPass123!")
+    monkeypatch.setenv("ADMIN_NAME", "Admin")
+    seed_database()
+
+
+def _create_product(**overrides) -> Product:
+    defaults = {
+        "title": "Hidden Archive Coat",
+        "slug": "hidden-archive-coat",
+        "description": "Not publicly listed.",
+        "price": Decimal("299.00"),
+        "stock": 4,
+        "image_url": "/collection/hidden.webp",
+        "status": "inactive",
+        "audience": "men",
+        "fabric": "Wool",
+    }
+    defaults.update(overrides)
+    product = Product(**defaults)
+    db.session.add(product)
+    db.session.commit()
+    return product
+
+
+def test_list_products_returns_only_active_products(app, client, monkeypatch):
+    _seed(monkeypatch)
+    hidden = _create_product()
+
+    response = client.get("/api/products")
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["total"] == 26
+    assert len(payload["products"]) == 26
+    ids = [item["id"] for item in payload["products"]]
+    assert ids == sorted(ids)
+    assert hidden.id not in ids
+    assert all(item["status"] == "active" for item in payload["products"])
+
+
+def test_list_products_filters_and_sorts(app, client, monkeypatch):
+    _seed(monkeypatch)
+    sweater_cat = db.session.query(Category).filter_by(slug="sweater").one()
+    unisex_denim = _create_product(
+        title="Unisex Studio Denim Pullover",
+        slug="unisex-studio-denim-pullover",
+        description="Everyday washed denim knit.",
+        price=Decimal("120.00"),
+        status="active",
+        audience="unisex",
+        category_id=sweater_cat.id,
+        fabric="Organic Cotton Denim",
+    )
+
+    resp_asc = client.get("/api/products?q=denim&audience=men&sort=price-asc")
+    assert resp_asc.status_code == 200
+    items_asc = resp_asc.get_json()["products"]
+    assert len(items_asc) > 0
+    assert unisex_denim.id in [item["id"] for item in items_asc]
+    assert all(item["audience"] in ("men", "unisex") for item in items_asc)
+    prices_asc = [item["price"] for item in items_asc]
+    assert prices_asc == sorted(prices_asc)
+
+    resp_desc = client.get("/api/products?q=denim&sort=price-desc")
+    assert resp_desc.status_code == 200
+    prices_desc = [item["price"] for item in resp_desc.get_json()["products"]]
+    assert len(prices_desc) > 0
+    assert prices_desc == sorted(prices_desc, reverse=True)
+
+    resp_running = client.get("/api/products?dept=shoes&subcategory=running")
+    assert resp_running.status_code == 200
+    running_items = resp_running.get_json()["products"]
+    assert [item["id"] for item in running_items] == [11]
+
+    resp_hoodies = client.get("/api/products?department=clothes&subcategory=hoodies")
+    assert resp_hoodies.status_code == 200
+    hoodie_items = resp_hoodies.get_json()["products"]
+    assert len(hoodie_items) == 5
+    assert all(
+        item["department"] == "clothes" and item["subcategory"] == "hoodies"
+        for item in hoodie_items
+    )
+
+    resp_core = client.get("/api/products?capsule=core")
+    assert resp_core.status_code == 200
+    assert [item["id"] for item in resp_core.get_json()["products"]] == [1, 2, 3, 4]
+
+    resp_parent_search = client.get("/api/products?q=shoes")
+    assert resp_parent_search.status_code == 200
+    assert [item["id"] for item in resp_parent_search.get_json()["products"]] == [11]
+
+
+def test_get_product_detail_active_inactive_and_missing(app, client, monkeypatch):
+    _seed(monkeypatch)
+    hidden = _create_product()
+
+    active_resp = client.get("/api/products/1")
+    assert active_resp.status_code == 200
+    product = active_resp.get_json()["product"]
+    assert product["id"] == 1
+    assert product["slug"] == "raw-denim-jacket"
+    assert product["department"] == "clothes"
+    assert product["subcategory"] == "sweater"
+    assert product["capsuleId"] == "core"
+    assert product["sizes"] == ["S", "M", "L", "XL"]
+
+    inactive_resp = client.get(f"/api/products/{hidden.id}")
+    assert inactive_resp.status_code == 404
+    assert inactive_resp.get_json() == {"error": "Product not found"}
+
+    missing_resp = client.get("/api/products/999999")
+    assert missing_resp.status_code == 404
+    assert missing_resp.get_json() == {"error": "Product not found"}
+
+
+def test_list_capsules_returns_curated_capsules_with_only_active_products(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    first_product = db.session.get(Product, 1)
+    first_product.status = "inactive"
+    db.session.commit()
+
+    response = client.get("/api/capsules")
+    assert response.status_code == 200
+    groups = response.get_json()["capsules"]
+    assert len(groups) == 4
+    assert [group["capsule"]["slug"] for group in groups] == [
+        "core",
+        "outerwear",
+        "knitwear",
+        "denim",
+    ]
+    assert [group["capsule"]["id"] for group in groups] == [
+        "core",
+        "outerwear",
+        "knitwear",
+        "denim",
+    ]
+
+    for group in groups:
+        meta = group["capsule"]
+        for key in ("id", "dbId", "slug", "name", "subtitle", "badge", "sortOrder", "productIds"):
+            assert key in meta
+        assert all(item["status"] == "active" for item in group["products"])
+
+    core_group = groups[0]
+    assert core_group["capsule"]["productIds"] == [2, 3, 4]
+    assert [item["id"] for item in core_group["products"]] == [2, 3, 4]
+    assert [len(group["products"]) for group in groups] == [3, 4, 4, 4]
