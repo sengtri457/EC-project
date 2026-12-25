@@ -2,27 +2,42 @@ export type Audience = "all" | "men" | "women" | "kids" | "unisex";
 export type Department = "all" | "clothes" | "shoes" | "accessories";
 export type Subcategory =
   | "all"
-  // Clothes
   | "tshirt"
   | "sweater"
   | "hoodies"
-  // Shoes
   | "running"
   | "basketball"
   | "lifestyle"
-  // Accessories
   | "hat"
   | "jewelry"
   | "socks";
+
+export type ProductStatus = "active" | "inactive";
+
+export type PaymentStatus = "pending" | "paid" | "failed" | "expired" | "refunded";
+
+export type CanonicalOrderStatus =
+  | "pending_payment"
+  | "paid"
+  | "processing"
+  | "shipped"
+  | "delivered"
+  | "cancelled";
+
+export type OrderStatus = CanonicalOrderStatus | "confirmed" | "out_for_delivery";
 
 export type Product = {
   id: number;
   slug?: string;
   title: string;
+  name?: string;
   description: string;
   price: number;
   stock: number;
   thumbnail: string;
+  image_url?: string;
+  status?: ProductStatus;
+  categoryId?: number | null;
   category: string;
 
   audience?: Audience;
@@ -33,6 +48,9 @@ export type Product = {
   sizes?: string[];
   imageWidth?: number;
   imageHeight?: number;
+  capsuleId?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 };
 
 export type CartItem = {
@@ -42,6 +60,8 @@ export type CartItem = {
   thumbnail: string;
   quantity: number;
   selected?: boolean;
+  maxStock?: number;
+  lineTotal?: number;
 };
 
 export type ShippingMethod =
@@ -71,7 +91,6 @@ export type Customer = {
   zipCode?: string;
   country?: string;
 
-  // Order choices
   shippingMethod?: ShippingMethod;
   shippingCost?: number;
   paymentMethod?: PaymentMethod;
@@ -79,9 +98,27 @@ export type Customer = {
   orderNotes?: string;
 };
 
+export type PaymentRecord = {
+  id: number;
+  orderId: number;
+  method: PaymentMethod;
+  provider: string;
+  status: PaymentStatus;
+  amountUsd: number;
+  amountKhr: number;
+  currency: "USD" | "KHR";
+  khqrMd5?: string | null;
+  externalRef?: string | null;
+  paidAt?: string | null;
+  createdAt?: string | null;
+};
+
 export type Order = {
   id: string;
+  dbId?: number;
+  customerId?: number;
   createdAt: string;
+  paidAt?: string | null;
   customer: Customer;
   items: CartItem[];
   subtotal: number;
@@ -90,7 +127,105 @@ export type Order = {
   total: number;
   totalKhr?: number;
   trackingNumber?: string;
-  status?: "confirmed" | "processing" | "out_for_delivery" | "delivered";
+  status?: OrderStatus;
+  paymentStatus?: PaymentStatus;
+  payment?: PaymentRecord | null;
+};
+
+export type KhqrPayload = {
+  qr_string: string;
+  md5: string;
+  amount: number;
+  currency: "USD" | "KHR";
+  merchant_name: string;
+  merchant_city: string;
+  bakong_account_id: string;
+  bill_number: string;
+  mode: "demo" | "live";
+  allowDemoConfirm: boolean;
+};
+
+export type KhqrVerification = {
+  configured: boolean;
+  paid: boolean;
+  status: string;
+  message?: string;
+  error?: string;
+};
+
+export type CapsuleMeta = {
+  id: string;
+  dbId?: number;
+  slug: string;
+  name: string;
+  subtitle: string;
+  badge: string;
+  sortOrder?: number;
+  productIds: number[];
+};
+
+export type CapsuleGroup = {
+  capsule: CapsuleMeta;
+  products: Product[];
+};
+
+export type AdminUser = {
+  id: number;
+  email: string;
+  name: string;
+};
+
+export type ProductQueryFilters = {
+  q?: string;
+  audience?: string;
+  dept?: string;
+  department?: string;
+  subcategory?: string;
+  capsule?: string;
+  sort?: "featured" | "price-asc" | "price-desc";
+};
+
+export type CreateOrderPayload = {
+  customer: Partial<Customer> & {
+    name: string;
+    email: string;
+    phone: string;
+    cityProvince: string;
+    shippingMethod: ShippingMethod;
+    paymentMethod: PaymentMethod;
+  };
+  items: { productId: number; quantity: number }[];
+  currency?: "USD" | "KHR";
+};
+
+export type CreateOrderResponse = {
+  order: Order;
+  khqr?: KhqrPayload;
+};
+
+export type KhqrVerifyResponse = {
+  paid: boolean;
+  verification: KhqrVerification;
+  order: Order;
+};
+
+export type AdminProductPayload = {
+  name?: string;
+  title?: string;
+  slug?: string;
+  description: string;
+  price: number;
+  stock: number;
+  image_url: string;
+  status: ProductStatus;
+  category?: string;
+  categoryId?: number | null;
+  audience?: Audience;
+  department?: string;
+  subcategory?: string;
+  fabric?: string;
+  sizes?: string[];
+  capsuleId?: string | null;
 };
 
 export type UserAddress = {
@@ -99,7 +234,6 @@ export type UserAddress = {
   sangkatCommune?: string;
   streetAddress: string;
   landmark?: string;
-  // Fallbacks
   street?: string;
   city?: string;
   state?: string;

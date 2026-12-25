@@ -1,0 +1,301 @@
+import {
+  AdminProductPayload,
+  AdminUser,
+  CanonicalOrderStatus,
+  CapsuleGroup,
+  CreateOrderPayload,
+  CreateOrderResponse,
+  KhqrVerifyResponse,
+  Order,
+  Product,
+  ProductQueryFilters,
+} from "@/types";
+
+export class ApiError extends Error {
+  status: number;
+  field?: string;
+
+  constructor(message: string, status: number, field?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.field = field;
+  }
+}
+
+export function getServerApiBase(): string {
+  return (process.env.API_INTERNAL_URL || "http://127.0.0.1:5000").replace(
+    /\/+$/,
+    ""
+  );
+}
+
+function normalizeProduct(raw: Product): Product {
+  return {
+    ...raw,
+    title: raw.title || raw.name || "",
+    thumbnail: raw.thumbnail || raw.image_url || "",
+    image_url: raw.image_url || raw.thumbnail || "",
+    category: raw.category || "",
+    sizes: raw.sizes || [],
+  };
+}
+
+function buildQueryString(params: Record<string, string | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value && value.trim() !== "") {
+      search.set(key, value.trim());
+    }
+  }
+  const encoded = search.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+async function parseApiResponse<T>(response: Response): Promise<T> {
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    const errObj =
+      data && typeof data === "object"
+        ? (data as { error?: string; field?: string })
+        : {};
+    throw new ApiError(
+      errObj.error || `Request failed (${response.status})`,
+      response.status,
+      errObj.field
+    );
+  }
+
+  return data as T;
+}
+
+async function clientFetch<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (options.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(path, {
+    ...options,
+    headers,
+    credentials: "include",
+    cache: "no-store",
+  });
+  return parseApiResponse<T>(response);
+}
+
+export async function serverGetProducts(
+  filters: ProductQueryFilters = {}
+): Promise<Product[]> {
+  const query = buildQueryString({
+    q: filters.q,
+    audience: filters.audience,
+    dept: filters.dept || filters.department,
+    subcategory: filters.subcategory,
+    capsule: filters.capsule,
+    sort: filters.sort && filters.sort !== "featured" ? filters.sort : undefined,
+  });
+
+  const response = await fetch(`${getServerApiBase()}/api/products${query}`, {
+    cache: "no-store",
+  });
+  const data = await parseApiResponse<{ products: Product[]; total: number }>(
+    response
+  );
+  return (data.products || []).map(normalizeProduct);
+}
+
+export async function serverGetProductById(
+  id: number
+): Promise<Product | null> {
+  const response = await fetch(`${getServerApiBase()}/api/products/${id}`, {
+    cache: "no-store",
+  });
+  if (response.status === 404) {
+    return null;
+  }
+  const data = await parseApiResponse<{ product: Product }>(response);
+  return normalizeProduct(data.product);
+}
+
+export async function serverGetCapsules(): Promise<CapsuleGroup[]> {
+  const response = await fetch(`${getServerApiBase()}/api/capsules`, {
+    cache: "no-store",
+  });
+  const data = await parseApiResponse<{ capsules: CapsuleGroup[] }>(response);
+  return (data.capsules || []).map((group) => ({
+    capsule: group.capsule,
+    products: (group.products || []).map(normalizeProduct),
+  }));
+}
+
+export async function serverGetOrderByCode(
+  orderCode: string
+): Promise<CreateOrderResponse | null> {
+  const response = await fetch(
+    `${getServerApiBase()}/api/orders/${encodeURIComponent(orderCode)}`,
+    { cache: "no-store" }
+  );
+  if (response.status === 404) {
+    return null;
+  }
+  return parseApiResponse<CreateOrderResponse>(response);
+}
+
+export async function createOrder(
+  payload: CreateOrderPayload
+): Promise<CreateOrderResponse> {
+  return clientFetch<CreateOrderResponse>("/api/orders", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getOrderByCode(
+  orderCode: string
+): Promise<CreateOrderResponse> {
+  return clientFetch<CreateOrderResponse>(
+    `/api/orders/${encodeURIComponent(orderCode)}`
+  );
+}
+
+export async function verifyKhqr(
+  orderCode: string
+): Promise<KhqrVerifyResponse> {
+  return clientFetch<KhqrVerifyResponse>(
+    `/api/orders/${encodeURIComponent(orderCode)}/khqr/verify`,
+    { method: "POST" }
+  );
+}
+
+export async function confirmDemoKhqr(
+  orderCode: string
+): Promise<{ confirmed: boolean; order: Order }> {
+  return clientFetch<{ confirmed: boolean; order: Order }>(
+    `/api/orders/${encodeURIComponent(orderCode)}/khqr/confirm-demo`,
+    { method: "POST" }
+  );
+}
+
+export async function adminLogin(
+  email: string,
+  password: string
+): Promise<AdminUser> {
+  const data = await clientFetch<{ admin: AdminUser }>("/api/admin/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  return data.admin;
+}
+
+export async function adminLogout(): Promise<void> {
+  await clientFetch<{ ok: boolean }>("/api/admin/logout", { method: "POST" });
+}
+
+export async function adminMe(): Promise<AdminUser | null> {
+  try {
+    const data = await clientFetch<{ admin: AdminUser }>("/api/admin/me");
+    return data.admin;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function adminGetProducts(params?: {
+  q?: string;
+  status?: string;
+}): Promise<Product[]> {
+  const query = buildQueryString({
+    q: params?.q,
+    status: params?.status,
+  });
+  const data = await clientFetch<{ products: Product[]; total: number }>(
+    `/api/admin/products${query}`
+  );
+  return (data.products || []).map(normalizeProduct);
+}
+
+export async function adminGetProduct(id: number): Promise<Product> {
+  const data = await clientFetch<{ product: Product }>(
+    `/api/admin/products/${id}`
+  );
+  return normalizeProduct(data.product);
+}
+
+export async function adminCreateProduct(
+  payload: AdminProductPayload
+): Promise<Product> {
+  const data = await clientFetch<{ product: Product }>("/api/admin/products", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return normalizeProduct(data.product);
+}
+
+export async function adminUpdateProduct(
+  id: number,
+  payload: Partial<AdminProductPayload>
+): Promise<Product> {
+  const data = await clientFetch<{ product: Product }>(
+    `/api/admin/products/${id}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }
+  );
+  return normalizeProduct(data.product);
+}
+
+export async function adminDeleteProduct(id: number): Promise<void> {
+  await clientFetch<{ deleted: boolean; id: number }>(
+    `/api/admin/products/${id}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function adminGetOrders(params?: {
+  q?: string;
+  status?: string;
+}): Promise<Order[]> {
+  const query = buildQueryString({
+    q: params?.q,
+    status: params?.status,
+  });
+  const data = await clientFetch<{ orders: Order[]; total: number }>(
+    `/api/admin/orders${query}`
+  );
+  return data.orders || [];
+}
+
+export async function adminGetOrder(orderCode: string): Promise<Order> {
+  const data = await clientFetch<{ order: Order }>(
+    `/api/admin/orders/${encodeURIComponent(orderCode)}`
+  );
+  return data.order;
+}
+
+export async function adminUpdateOrderStatus(
+  orderCode: string,
+  status: CanonicalOrderStatus
+): Promise<Order> {
+  const data = await clientFetch<{ order: Order }>(
+    `/api/admin/orders/${encodeURIComponent(orderCode)}/status`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }
+  );
+  return data.order;
+}
