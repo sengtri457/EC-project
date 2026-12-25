@@ -14,6 +14,15 @@ const nextConfig: NextConfig = {
       { protocol: "http", hostname: "**" },
     ],
   },
+  async redirects() {
+    return [
+      {
+        source: "/admin",
+        destination: "/admin/products",
+        permanent: false,
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

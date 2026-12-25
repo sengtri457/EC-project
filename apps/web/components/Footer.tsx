@@ -192,6 +192,14 @@ export default function Footer() {
                   Customer Account &amp; Order Status
                 </Link>
               </li>
+              <li>
+                <Link
+                  href="/admin/login"
+                  className="text-paper/55 hover:text-paper hover:translate-x-0.5 inline-flex transition-all"
+                >
+                  Admin Portal
+                </Link>
+              </li>
               <li className="text-paper/75">
                 <span className="text-paper/90 font-medium">Phnom Penh Express Delivery</span>
                 <span className="block text-[11px] text-paper/50">Same-Day Rider &amp; Next-Day Doorstep</span>

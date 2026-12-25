@@ -43,7 +43,7 @@ export default function CatalogClient({ initialProducts }: CatalogClientProps) {
   }, []);
 
   useEffect(() => {
-    syncFiltersFromLocation();
+    queueMicrotask(syncFiltersFromLocation);
     window.addEventListener("popstate", syncFiltersFromLocation);
     window.addEventListener("clothes:navigate-filter", syncFiltersFromLocation);
 
