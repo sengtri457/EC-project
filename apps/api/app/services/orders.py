@@ -1,0 +1,312 @@
+import re
+import secrets
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from app.extensions import db
+from app.models import Customer, Order, OrderItem, Payment, Product
+from app.services.khqr import generate_khqr
+from app.services.pricing import VALID_SHIPPING_METHODS, calculate_totals
+
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+VALID_PAYMENT_METHODS = ("khqr", "cod", "card")
+
+
+class OrderValidationError(Exception):
+    def __init__(self, message: str, status_code: int = 400, field: str | None = None):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.field = field
+
+
+def _generate_order_code() -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    return f"ORD-{stamp}-{secrets.token_hex(3).upper()}"
+
+
+def _generate_tracking_number() -> str:
+    return f"KH-{secrets.randbelow(9_000_000) + 1_000_000}"
+
+
+def _validate_customer_payload(raw_customer: dict | None) -> dict:
+    if not isinstance(raw_customer, dict):
+        raise OrderValidationError("Customer information is required.", field="customer")
+
+    name = str(raw_customer.get("name") or "").strip()
+    if len(name) < 2:
+        raise OrderValidationError("Full name must be at least 2 characters.", field="name")
+
+    email = str(raw_customer.get("email") or "").strip().lower()
+    if not email or not EMAIL_PATTERN.match(email):
+        raise OrderValidationError("A valid email address is required.", field="email")
+
+    phone = str(raw_customer.get("phone") or "").strip()
+    phone_digits = re.sub(r"\D", "", phone)
+    if len(phone_digits) < 8:
+        raise OrderValidationError("A valid phone number is required.", field="phone")
+
+    telegram = str(raw_customer.get("telegram") or "").strip() or None
+    city_province = str(raw_customer.get("cityProvince") or "Phnom Penh").strip() or "Phnom Penh"
+    khan_district = str(raw_customer.get("khanDistrict") or "").strip() or None
+    sangkat_commune = str(raw_customer.get("sangkatCommune") or "").strip() or None
+    street_address = str(raw_customer.get("streetAddress") or "").strip()
+    landmark = str(raw_customer.get("landmark") or "").strip() or None
+    order_notes = str(raw_customer.get("orderNotes") or "").strip() or None
+
+    raw_address = str(raw_customer.get("address") or "").strip()
+    if not raw_address:
+        parts = [street_address, sangkat_commune, khan_district, city_province, "Cambodia"]
+        raw_address = ", ".join(part for part in parts if part)
+
+    if len(raw_address) < 3 and len(street_address) < 3:
+        raise OrderValidationError("Shipping address is required.", field="address")
+
+    shipping_method = str(raw_customer.get("shippingMethod") or "phnom_penh_express").strip().lower()
+    if shipping_method not in VALID_SHIPPING_METHODS:
+        shipping_method = "phnom_penh_express"
+    if city_province != "Phnom Penh":
+        shipping_method = "provincial"
+
+    payment_method = str(raw_customer.get("paymentMethod") or "khqr").strip().lower()
+    if payment_method not in VALID_PAYMENT_METHODS:
+        raise OrderValidationError("Unsupported payment method.", field="paymentMethod")
+
+    return {
+        "name": name[:160],
+        "email": email[:255],
+        "phone": phone[:40],
+        "telegram": telegram[:80] if telegram else None,
+        "city_province": city_province[:80],
+        "khan_district": khan_district[:120] if khan_district else None,
+        "sangkat_commune": sangkat_commune[:120] if sangkat_commune else None,
+        "street_address": (street_address or raw_address)[:255],
+        "shipping_address": raw_address,
+        "landmark": landmark[:255] if landmark else None,
+        "order_notes": order_notes,
+        "shipping_method": shipping_method,
+        "payment_method": payment_method,
+    }
+
+
+def _validate_items_payload(raw_items: list | None) -> dict[int, int]:
+    if not isinstance(raw_items, list) or len(raw_items) == 0:
+        raise OrderValidationError("At least one cart item is required.", field="items")
+
+    merged: dict[int, int] = {}
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            raise OrderValidationError("Invalid cart item entry.", field="items")
+        raw_id = entry.get("productId", entry.get("product_id"))
+        raw_qty = entry.get("quantity")
+
+        if isinstance(raw_id, bool) or not isinstance(raw_id, int) or raw_id <= 0:
+            raise OrderValidationError("Each item must include a valid productId.", field="items")
+        if isinstance(raw_qty, bool) or not isinstance(raw_qty, int) or raw_qty <= 0:
+            raise OrderValidationError("Item quantity must be a positive integer.", field="items")
+
+        merged[raw_id] = merged.get(raw_id, 0) + raw_qty
+
+    return merged
+
+
+def _upsert_customer(customer_data: dict) -> Customer:
+    customer = db.session.query(Customer).filter_by(email=customer_data["email"]).first()
+    if customer is None:
+        customer = Customer(
+            full_name=customer_data["name"],
+            email=customer_data["email"],
+            phone=customer_data["phone"],
+            telegram=customer_data["telegram"],
+        )
+        db.session.add(customer)
+        db.session.flush()
+    else:
+        customer.full_name = customer_data["name"]
+        customer.phone = customer_data["phone"]
+        if customer_data["telegram"] is not None:
+            customer.telegram = customer_data["telegram"]
+        db.session.flush()
+    return customer
+
+
+def build_khqr_payload_for_order(order: Order, config: dict) -> dict | None:
+    payment = order.latest_payment
+    if payment is None or payment.method != "khqr" or not payment.khqr_payload:
+        return None
+
+    mode = "live" if (config.get("BAKONG_API_TOKEN") or "").strip() else "demo"
+    amount = (
+        int(payment.amount_khr)
+        if payment.currency == "KHR"
+        else float(payment.amount_usd)
+    )
+    return {
+        "qr_string": payment.khqr_payload,
+        "md5": payment.khqr_md5,
+        "amount": amount,
+        "currency": payment.currency,
+        "merchant_name": config.get("BAKONG_MERCHANT_NAME", "Clothes Shop"),
+        "merchant_city": config.get("BAKONG_MERCHANT_CITY", "Phnom Penh"),
+        "bakong_account_id": config.get("BAKONG_ACCOUNT_ID", "clothes_shop@aclb"),
+        "bill_number": order.order_code,
+        "mode": mode,
+        "allowDemoConfirm": bool(config.get("KHQR_ALLOW_DEMO_CONFIRM", True)),
+    }
+
+
+def get_order_by_code(order_code: str) -> Order | None:
+    return db.session.query(Order).filter_by(order_code=order_code).first()
+
+
+def create_order(payload: dict, config: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise OrderValidationError("Request body must be a JSON object.")
+
+    customer_data = _validate_customer_payload(payload.get("customer"))
+    item_quantities = _validate_items_payload(payload.get("items"))
+
+    currency = str(payload.get("currency") or "USD").strip().upper()
+    if currency not in ("USD", "KHR"):
+        raise OrderValidationError("currency must be 'USD' or 'KHR'.", field="currency")
+
+    product_ids = sorted(item_quantities.keys())
+    query = (
+        db.session.query(Product)
+        .filter(Product.id.in_(product_ids))
+        .order_by(Product.id.asc())
+    )
+    if db.engine.dialect.name == "postgresql":
+        query = query.with_for_update()
+
+    products = query.all()
+    products_by_id = {product.id: product for product in products}
+
+    for product_id in product_ids:
+        product = products_by_id.get(product_id)
+        if product is None or product.status != "active":
+            raise OrderValidationError(
+                f"Product {product_id} is unavailable.",
+                status_code=400,
+                field="items",
+            )
+        qty = item_quantities[product_id]
+        if product.stock < qty:
+            raise OrderValidationError(
+                f"Insufficient stock for {product.title} (available: {product.stock}).",
+                status_code=409,
+                field="items",
+            )
+
+    subtotal = Decimal("0.00")
+    order_items: list[OrderItem] = []
+    for product_id in product_ids:
+        product = products_by_id[product_id]
+        qty = item_quantities[product_id]
+        unit_price = Decimal(str(product.price)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        line_total = (unit_price * qty).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        subtotal += line_total
+        product.stock -= qty
+        order_items.append(
+            OrderItem(
+                product_id=product.id,
+                product_name=product.title,
+                product_thumbnail=product.image_url,
+                unit_price=unit_price,
+                quantity=qty,
+                line_total=line_total,
+            )
+        )
+
+    totals = calculate_totals(
+        subtotal,
+        customer_data["shipping_method"],
+        customer_data["city_province"],
+    )
+    customer = _upsert_customer(customer_data)
+
+    order_code = _generate_order_code()
+    payment_method = customer_data["payment_method"]
+    now = datetime.now(timezone.utc)
+
+    if payment_method == "khqr":
+        order_status = "pending_payment"
+        payment_status = "pending"
+        provider = "bakong_khqr"
+        paid_at = None
+    elif payment_method == "cod":
+        order_status = "processing"
+        payment_status = "pending"
+        provider = "cash_on_delivery"
+        paid_at = None
+    else:
+        order_status = "paid"
+        payment_status = "paid"
+        provider = "card_demo"
+        paid_at = now
+
+    order = Order(
+        order_code=order_code,
+        tracking_number=_generate_tracking_number(),
+        customer_id=customer.id,
+        recipient_name=customer_data["name"],
+        recipient_email=customer_data["email"],
+        recipient_phone=customer_data["phone"],
+        recipient_telegram=customer_data["telegram"],
+        shipping_address=customer_data["shipping_address"],
+        city_province=customer_data["city_province"],
+        khan_district=customer_data["khan_district"],
+        sangkat_commune=customer_data["sangkat_commune"],
+        street_address=customer_data["street_address"],
+        landmark=customer_data["landmark"],
+        order_notes=customer_data["order_notes"],
+        shipping_method=customer_data["shipping_method"],
+        status=order_status,
+        subtotal=totals["subtotal"],
+        shipping_cost=totals["shipping_cost"],
+        tax=totals["tax"],
+        total=totals["total"],
+        total_khr=totals["total_khr"],
+    )
+    order.items.extend(order_items)
+
+    khqr_payload = None
+    khqr_md5 = None
+    if payment_method == "khqr":
+        khqr_amount = totals["total_khr"] if currency == "KHR" else totals["total"]
+        generated = generate_khqr(
+            bakong_account_id=config.get("BAKONG_ACCOUNT_ID", "clothes_shop@aclb"),
+            merchant_name=config.get("BAKONG_MERCHANT_NAME", "Clothes Shop"),
+            merchant_city=config.get("BAKONG_MERCHANT_CITY", "Phnom Penh"),
+            amount=khqr_amount,
+            currency=currency,
+            bill_number=order_code,
+        )
+        khqr_payload = generated["qr_string"]
+        khqr_md5 = generated["md5"]
+
+    order.payments.append(
+        Payment(
+            method=payment_method,
+            provider=provider,
+            status=payment_status,
+            amount_usd=totals["total"],
+            amount_khr=totals["total_khr"],
+            currency=currency,
+            khqr_payload=khqr_payload,
+            khqr_md5=khqr_md5,
+            external_ref=f"CARD-{order_code}" if payment_method == "card" else None,
+            paid_at=paid_at,
+        )
+    )
+
+    db.session.add(order)
+    db.session.commit()
+
+    response = {"order": order.to_dict()}
+    if payment_method == "khqr":
+        response["khqr"] = build_khqr_payload_for_order(order, config)
+    return response

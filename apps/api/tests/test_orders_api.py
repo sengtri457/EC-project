@@ -1,0 +1,287 @@
+from decimal import Decimal
+from app.extensions import db
+from app.models import Customer, Order, OrderItem, Payment, Product
+from app.routes import orders as orders_route
+from app.seed import seed_database
+from app.services.khqr import verify_khqr_crc
+from app.services.pricing import calculate_shipping, calculate_totals
+
+
+def _seed(monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@clothes-shop.com")
+    monkeypatch.setenv("ADMIN_PASSWORD", "TestPass123!")
+    monkeypatch.setenv("ADMIN_NAME", "Admin")
+    seed_database()
+
+
+def _base_customer(**overrides) -> dict:
+    data = {
+        "name": "Sophea Chan",
+        "email": "Sophea@Example.com",
+        "phone": "012 345 678",
+        "telegram": "@sopheachan",
+        "cityProvince": "Phnom Penh",
+        "khanDistrict": "Boeng Keng Kang (BKK)",
+        "sangkatCommune": "Boeung Keng Kang 1",
+        "streetAddress": "House #42, St 310",
+        "landmark": "Near Independence Monument",
+        "shippingMethod": "phnom_penh_express",
+        "paymentMethod": "khqr",
+        "orderNotes": "Leave at lobby",
+    }
+    data.update(overrides)
+    return data
+
+
+def test_pricing_rules_match_unified_cambodia_rates():
+    assert calculate_shipping(Decimal("29.99"), "phnom_penh_express", "Phnom Penh") == Decimal("1.50")
+    assert calculate_shipping(Decimal("30.00"), "phnom_penh_express", "Phnom Penh") == Decimal("0.00")
+    assert calculate_shipping(Decimal("29.99"), "phnom_penh_standard", "Phnom Penh") == Decimal("1.00")
+    assert calculate_shipping(Decimal("30.00"), "phnom_penh_standard", "Phnom Penh") == Decimal("0.00")
+    assert calculate_shipping(Decimal("120.00"), "provincial", "Phnom Penh") == Decimal("2.50")
+    assert calculate_shipping(Decimal("120.00"), "phnom_penh_express", "Siem Reap") == Decimal("2.50")
+
+    totals = calculate_totals(Decimal("25.00"), "phnom_penh_standard", "Phnom Penh")
+    assert totals["subtotal"] == Decimal("25.00")
+    assert totals["shipping_cost"] == Decimal("1.00")
+    assert totals["tax"] == Decimal("0.00")
+    assert totals["total"] == Decimal("26.00")
+    assert totals["total_khr"] == 106600
+
+
+def test_create_khqr_order_recalculates_prices_decrements_stock_and_persists_3nf(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    initial_stock = db.session.get(Product, 1).stock
+
+    resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(),
+            "items": [{"productId": 1, "quantity": 2, "price": 0.01}],
+            "subtotal": 0.01,
+            "total": 0.01,
+        },
+    )
+    assert resp.status_code == 201
+    body = resp.get_json()
+    order = body["order"]
+    khqr = body["khqr"]
+
+    assert order["subtotal"] == 440.0
+    assert order["shippingCost"] == 0.0
+    assert order["tax"] == 0.0
+    assert order["total"] == 440.0
+    assert order["totalKhr"] == 1804000
+    assert order["status"] == "pending_payment"
+    assert order["paymentStatus"] == "pending"
+    assert order["paidAt"] is None
+    assert order["customer"]["email"] == "sophea@example.com"
+    assert order["customer"]["paymentMethod"] == "khqr"
+    assert len(order["items"]) == 1
+    assert order["items"][0]["price"] == 220.0
+    assert order["items"][0]["lineTotal"] == 440.0
+
+    assert khqr["qr_string"].startswith("000201010212")
+    assert verify_khqr_crc(khqr["qr_string"]) is True
+    assert len(khqr["md5"]) == 32
+    assert khqr["mode"] == "demo"
+    assert khqr["allowDemoConfirm"] is True
+
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == initial_stock - 2
+    assert db.session.query(Customer).count() == 1
+    assert db.session.query(Order).count() == 1
+    assert db.session.query(OrderItem).count() == 1
+    payment = db.session.query(Payment).one()
+    assert payment.method == "khqr"
+    assert payment.khqr_payload == khqr["qr_string"]
+    assert payment.khqr_md5 == khqr["md5"]
+
+    second_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(name="Sophea Office", streetAddress="St 2004"),
+            "items": [{"productId": 3, "quantity": 1}],
+        },
+    )
+    assert second_resp.status_code == 201
+    assert db.session.query(Customer).count() == 1
+    orders = db.session.query(Order).order_by(Order.id.asc()).all()
+    assert len(orders) == 2
+    assert orders[0].recipient_name == "Sophea Chan"
+    assert orders[1].recipient_name == "Sophea Office"
+
+
+def test_create_order_validation_and_atomic_stock_rollback(app, client, monkeypatch):
+    _seed(monkeypatch)
+    inactive = Product(
+        title="Archive Coat",
+        slug="archive-coat",
+        description="Inactive item.",
+        price=Decimal("100.00"),
+        stock=5,
+        image_url="/archive.webp",
+        status="inactive",
+    )
+    db.session.add(inactive)
+    db.session.commit()
+    p1_stock = db.session.get(Product, 1).stock
+    p39_stock = db.session.get(Product, 39).stock
+
+    missing_email = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(email=""), "items": [{"productId": 1, "quantity": 1}]},
+    )
+    assert missing_email.status_code == 400
+
+    bad_email = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(email="not-an-email"), "items": [{"productId": 1, "quantity": 1}]},
+    )
+    assert bad_email.status_code == 400
+
+    short_phone = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(phone="1234"), "items": [{"productId": 1, "quantity": 1}]},
+    )
+    assert short_phone.status_code == 400
+
+    empty_items = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(), "items": []},
+    )
+    assert empty_items.status_code == 400
+
+    inactive_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(),
+            "items": [
+                {"productId": 1, "quantity": 1},
+                {"productId": inactive.id, "quantity": 1},
+            ],
+        },
+    )
+    assert inactive_resp.status_code == 400
+
+    low_stock_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(),
+            "items": [
+                {"productId": 1, "quantity": 1},
+                {"productId": 39, "quantity": p39_stock + 5},
+            ],
+        },
+    )
+    assert low_stock_resp.status_code == 409
+
+    dup_stock_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(),
+            "items": [
+                {"productId": 39, "quantity": 6},
+                {"productId": 39, "quantity": 6},
+            ],
+        },
+    )
+    assert dup_stock_resp.status_code == 409
+
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == p1_stock
+    assert db.session.get(Product, 39).stock == p39_stock
+    assert db.session.query(Order).count() == 0
+
+
+def test_confirm_demo_and_verify_khqr_endpoints(app, client, monkeypatch):
+    _seed(monkeypatch)
+    created = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    order_code = created.get_json()["order"]["id"]
+
+    lookup = client.get(f"/api/orders/{order_code}")
+    assert lookup.status_code == 200
+    lookup_body = lookup.get_json()
+    assert lookup_body["order"]["id"] == order_code
+    assert lookup_body["khqr"]["qr_string"].startswith("000201010212")
+
+    assert client.get("/api/orders/ORD-MISSING-000").status_code == 404
+
+    unconfigured = client.post(f"/api/orders/{order_code}/khqr/verify")
+    assert unconfigured.status_code == 200
+    unconf_body = unconfigured.get_json()
+    assert unconf_body["verification"]["configured"] is False
+    assert unconf_body["paid"] is False
+    assert unconf_body["order"]["status"] == "pending_payment"
+
+    confirmed = client.post(f"/api/orders/{order_code}/khqr/confirm-demo")
+    assert confirmed.status_code == 200
+    conf_body = confirmed.get_json()
+    assert conf_body["confirmed"] is True
+    assert conf_body["order"]["status"] == "paid"
+    assert conf_body["order"]["paymentStatus"] == "paid"
+    first_paid_at = conf_body["order"]["paidAt"]
+    assert first_paid_at is not None
+    assert conf_body["order"]["payment"]["externalRef"] == f"DEMO-{order_code}"
+
+    second_confirm = client.post(f"/api/orders/{order_code}/khqr/confirm-demo")
+    assert second_confirm.status_code == 200
+    assert second_confirm.get_json()["order"]["paidAt"] == first_paid_at
+
+    app.config["KHQR_ALLOW_DEMO_CONFIRM"] = False
+    forbidden = client.post(f"/api/orders/{order_code}/khqr/confirm-demo")
+    assert forbidden.status_code == 403
+
+    app.config["KHQR_ALLOW_DEMO_CONFIRM"] = True
+    app.config["BAKONG_API_TOKEN"] = "live-test-token"
+    second_order = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(), "items": [{"productId": 3, "quantity": 1}]},
+    )
+    second_code = second_order.get_json()["order"]["id"]
+
+    monkeypatch.setattr(
+        orders_route,
+        "check_bakong_payment",
+        lambda md5_hash, api_base_url, api_token: {
+            "configured": True,
+            "paid": True,
+            "status": "PAID",
+        },
+    )
+    verified = client.post(f"/api/orders/{second_code}/khqr/verify")
+    assert verified.status_code == 200
+    ver_body = verified.get_json()
+    assert ver_body["paid"] is True
+    assert ver_body["order"]["status"] == "paid"
+    assert ver_body["order"]["paymentStatus"] == "paid"
+    assert ver_body["order"]["paidAt"] is not None
+
+
+def test_create_cod_order_sets_processing_and_pending_payment(app, client, monkeypatch):
+    _seed(monkeypatch)
+    resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(cityProvince="Siem Reap", paymentMethod="cod"),
+            "items": [{"productId": 3, "quantity": 1}],
+        },
+    )
+    assert resp.status_code == 201
+    body = resp.get_json()
+    order = body["order"]
+    assert "khqr" not in body
+    assert order["shippingCost"] == 2.5
+    assert order["total"] == 97.5
+    assert order["status"] == "processing"
+    assert order["paymentStatus"] == "pending"
+    assert order["customer"]["paymentMethod"] == "cod"
+
+    assert client.post(f"/api/orders/{order['id']}/khqr/confirm-demo").status_code == 400
+    assert client.post(f"/api/orders/{order['id']}/khqr/verify").status_code == 400

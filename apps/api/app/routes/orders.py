@@ -1,0 +1,107 @@
+from datetime import datetime, timezone
+from flask import Blueprint, current_app, jsonify, request
+from app.extensions import db
+from app.services.khqr import check_bakong_payment
+from app.services.orders import (
+    OrderValidationError,
+    build_khqr_payload_for_order,
+    create_order,
+    get_order_by_code,
+)
+
+orders_bp = Blueprint("orders", __name__, url_prefix="/api")
+
+
+@orders_bp.post("/orders")
+def post_order():
+    payload = request.get_json(silent=True)
+    try:
+        result = create_order(payload, current_app.config)
+    except OrderValidationError as exc:
+        db.session.rollback()
+        body = {"error": exc.message}
+        if exc.field:
+            body["field"] = exc.field
+        return jsonify(body), exc.status_code
+    return jsonify(result), 201
+
+
+@orders_bp.get("/orders/<string:order_code>")
+def get_order(order_code: str):
+    order = get_order_by_code(order_code)
+    if order is None:
+        return jsonify({"error": "Order not found"}), 404
+
+    response = {"order": order.to_dict()}
+    khqr = build_khqr_payload_for_order(order, current_app.config)
+    if khqr is not None:
+        response["khqr"] = khqr
+    return jsonify(response), 200
+
+
+@orders_bp.post("/orders/<string:order_code>/khqr/verify")
+def verify_order_khqr(order_code: str):
+    order = get_order_by_code(order_code)
+    if order is None:
+        return jsonify({"error": "Order not found"}), 404
+
+    payment = order.latest_payment
+    if payment is None or payment.method != "khqr" or not payment.khqr_md5:
+        return jsonify({"error": "Order does not use KHQR payment"}), 400
+
+    if payment.status == "paid":
+        return (
+            jsonify(
+                {
+                    "paid": True,
+                    "verification": {"configured": True, "paid": True, "status": "PAID"},
+                    "order": order.to_dict(),
+                }
+            ),
+            200,
+        )
+
+    verification = check_bakong_payment(
+        payment.khqr_md5,
+        api_base_url=current_app.config["BAKONG_API_BASE_URL"],
+        api_token=current_app.config["BAKONG_API_TOKEN"],
+    )
+    if verification.get("paid"):
+        payment.status = "paid"
+        payment.paid_at = datetime.now(timezone.utc)
+        order.status = "paid"
+        db.session.commit()
+
+    return (
+        jsonify(
+            {
+                "paid": bool(verification.get("paid")),
+                "verification": verification,
+                "order": order.to_dict(),
+            }
+        ),
+        200,
+    )
+
+
+@orders_bp.post("/orders/<string:order_code>/khqr/confirm-demo")
+def confirm_order_khqr_demo(order_code: str):
+    if not current_app.config.get("KHQR_ALLOW_DEMO_CONFIRM", False):
+        return jsonify({"error": "Demo KHQR confirmation is disabled"}), 403
+
+    order = get_order_by_code(order_code)
+    if order is None:
+        return jsonify({"error": "Order not found"}), 404
+
+    payment = order.latest_payment
+    if payment is None or payment.method != "khqr":
+        return jsonify({"error": "Order does not use KHQR payment"}), 400
+
+    if payment.status != "paid":
+        payment.status = "paid"
+        payment.external_ref = payment.external_ref or f"DEMO-{order.order_code}"
+        payment.paid_at = datetime.now(timezone.utc)
+        order.status = "paid"
+        db.session.commit()
+
+    return jsonify({"confirmed": True, "order": order.to_dict()}), 200
