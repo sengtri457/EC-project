@@ -1,18 +1,35 @@
 import Image from "next/image";
 import Link from "next/link";
-import { getCollectionPieces, getProducts } from "@/data/products";
+import { serverGetCapsules, serverGetProducts } from "@/lib/api";
 import ClothingRack from "@/components/ClothingRack";
 import PiecesList from "@/components/PiecesList";
 import NewsletterForm from "@/components/NewsletterForm";
+import QuickAddButton from "@/components/QuickAddButton";
 
-export default function Home() {
-  const pieces = getCollectionPieces();
-  const allProducts = getProducts();
-  const trendingProducts = allProducts.slice(0, 4);
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+  const [allProducts, capsuleGroups] = await Promise.all([
+    serverGetProducts(),
+    serverGetCapsules(),
+  ]);
+
+  const pieces = allProducts.slice(0, 4);
+  const featuredProducts = allProducts.slice(0, 8);
+  const menCount = allProducts.filter(
+    (p) => p.audience === "men" || p.audience === "unisex"
+  ).length;
+  const womenCount = allProducts.filter(
+    (p) => p.audience === "women" || p.audience === "unisex"
+  ).length;
+  const shoesCount = allProducts.filter((p) => p.department === "shoes").length;
+  const accessoriesCount = allProducts.filter(
+    (p) => p.department === "accessories"
+  ).length;
 
   return (
     <div className="flex flex-col">
-      <ClothingRack products={pieces} />
+      <ClothingRack capsuleGroups={capsuleGroups} />
 
       <section className="border-t border-b border-border bg-paper py-5 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl grid grid-cols-2 md:grid-cols-4 gap-6 text-xs font-mono">
@@ -35,7 +52,7 @@ export default function Home() {
             <div>
               <p className="font-semibold text-ink">Phnom Penh Express</p>
               <p className="text-ink-soft text-[11px]">
-                1–3 hrs in PP · 24-48h nationwide
+                1-3 hrs in PP · 24-48h nationwide
               </p>
             </div>
           </div>
@@ -118,10 +135,8 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 3. The Seasonal Curated Lookbook */}
       <PiecesList products={pieces} />
 
-      {/* 4. Shop by Department (4-Card Visual Grid) */}
       <section className="bg-canvas border-b border-border py-14 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between border-b-2 border-ink pb-3 mb-6 gap-2">
@@ -142,7 +157,6 @@ export default function Home() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Menswear */}
             <Link
               href="/catalog?audience=men"
               className="group border border-border bg-paper p-5 hover:border-ink transition-all shadow-xs flex flex-col justify-between min-h-[190px]"
@@ -160,14 +174,13 @@ export default function Home() {
                 </p>
               </div>
               <div className="pt-4 flex items-center justify-between text-xs font-mono border-t border-border/60">
-                <span className="text-ink-soft">14 Styles</span>
+                <span className="text-ink-soft">{menCount} Styles</span>
                 <span className="text-ink font-semibold group-hover:translate-x-1 transition-transform">
                   Shop Men &rarr;
                 </span>
               </div>
             </Link>
 
-            {/* Womenswear */}
             <Link
               href="/catalog?audience=women"
               className="group border border-border bg-paper p-5 hover:border-ink transition-all shadow-xs flex flex-col justify-between min-h-[190px]"
@@ -185,14 +198,13 @@ export default function Home() {
                 </p>
               </div>
               <div className="pt-4 flex items-center justify-between text-xs font-mono border-t border-border/60">
-                <span className="text-ink-soft">12 Styles</span>
+                <span className="text-ink-soft">{womenCount} Styles</span>
                 <span className="text-ink font-semibold group-hover:translate-x-1 transition-transform">
                   Shop Women &rarr;
                 </span>
               </div>
             </Link>
 
-            {/* Footwear */}
             <Link
               href="/catalog?dept=shoes"
               className="group border border-border bg-paper p-5 hover:border-ink transition-all shadow-xs flex flex-col justify-between min-h-[190px]"
@@ -210,14 +222,13 @@ export default function Home() {
                 </p>
               </div>
               <div className="pt-4 flex items-center justify-between text-xs font-mono border-t border-border/60">
-                <span className="text-ink-soft">8 Styles</span>
+                <span className="text-ink-soft">{shoesCount} Styles</span>
                 <span className="text-ink font-semibold group-hover:translate-x-1 transition-transform">
                   Shop Shoes &rarr;
                 </span>
               </div>
             </Link>
 
-            {/* Accessories */}
             <Link
               href="/catalog?dept=accessories"
               className="group border border-border bg-paper p-5 hover:border-ink transition-all shadow-xs flex flex-col justify-between min-h-[190px]"
@@ -234,7 +245,7 @@ export default function Home() {
                 </p>
               </div>
               <div className="pt-4 flex items-center justify-between text-xs font-mono border-t border-border/60">
-                <span className="text-ink-soft">9 Pieces</span>
+                <span className="text-ink-soft">{accessoriesCount} Pieces</span>
                 <span className="text-ink font-semibold group-hover:translate-x-1 transition-transform">
                   Shop Accessories &rarr;
                 </span>
@@ -244,8 +255,10 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 5. Trending in Cambodia / Best Sellers Row */}
-      <section className="bg-paper border-b border-border py-14 px-4 sm:px-6 lg:px-8">
+      <section
+        id="catalog"
+        className="bg-paper border-b border-border py-14 px-4 sm:px-6 lg:px-8"
+      >
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between border-b-2 border-ink pb-3 mb-6 gap-2">
             <div>
@@ -265,13 +278,16 @@ export default function Home() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {trendingProducts.map((product) => (
+            {featuredProducts.map((product) => (
               <div
                 key={product.id}
                 className="group border border-border bg-canvas/30 p-4 hover:border-ink transition-all flex flex-col justify-between"
               >
                 <div>
-                  <div className="relative aspect-square w-full bg-paper border border-border p-3 flex items-center justify-center overflow-hidden">
+                  <Link
+                    href={`/products/${product.id}`}
+                    className="relative aspect-square w-full bg-paper border border-border p-3 flex items-center justify-center overflow-hidden"
+                  >
                     <Image
                       src={product.thumbnail}
                       alt={product.title}
@@ -284,34 +300,34 @@ export default function Home() {
                         {product.category}
                       </span>
                     </div>
-                  </div>
+                  </Link>
 
                   <div className="mt-3">
                     <span className="text-[10px] font-mono text-ink-soft uppercase tracking-wider">
                       REF: CLO-00{product.id}
                     </span>
-                    <h4 className="type-display text-sm font-semibold text-ink mt-0.5 line-clamp-1 group-hover:underline">
-                      {product.title}
-                    </h4>
-                    <p className="text-xs font-mono font-bold text-ink mt-1">
+                    <Link href={`/products/${product.id}`}>
+                      <h4 className="type-display text-sm font-semibold text-ink mt-0.5 line-clamp-1 group-hover:underline">
+                        {product.title}
+                      </h4>
+                    </Link>
+                    <p className="text-xs text-ink-soft mt-1 leading-relaxed line-clamp-2">
+                      {product.description}
+                    </p>
+                    <p className="text-xs font-mono font-bold text-ink mt-2">
                       ${product.price.toFixed(2)} USD
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-border/80 flex items-center justify-between">
+                <div className="mt-4 pt-3 border-t border-border/80 flex items-center justify-between gap-2">
                   <Link
                     href={`/products/${product.id}`}
-                    className="type-label text-xs uppercase tracking-wider text-ink hover:text-ctrl-red transition-colors underline underline-offset-4"
+                    className="type-label text-xs uppercase tracking-wider text-ink hover:text-ctrl-red transition-colors underline underline-offset-4 whitespace-nowrap"
                   >
                     View Details
                   </Link>
-                  <Link
-                    href={`/products/${product.id}`}
-                    className="border border-ink bg-ink text-paper px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider hover:bg-ink-soft transition-colors"
-                  >
-                    Select Size
-                  </Link>
+                  <QuickAddButton product={product} compact />
                 </div>
               </div>
             ))}
@@ -319,10 +335,8 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 6. Fabric & Climate Guide */}
       <section className="bg-canvas border-b border-border py-14 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
-          {/* Section Header */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between border-b-2 border-ink pb-3 mb-6 gap-2">
             <div>
               <span className="type-label text-[11px] uppercase tracking-widest text-ink-soft block">
@@ -338,7 +352,6 @@ export default function Home() {
             </p>
           </div>
 
-          {/* 3 Compact Spec Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             <div className="border border-border bg-paper p-5 flex flex-col justify-between shadow-xs">
               <div>
@@ -419,7 +432,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 7. Community Lookbook & Street Style Stories */}
       <section className="bg-paper border-b border-border py-14 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between border-b-2 border-ink pb-3 mb-6 gap-2">
@@ -483,7 +495,6 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Direct Telegram Support Callout */}
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-between border border-border bg-canvas p-4 text-xs font-mono gap-3">
             <div className="flex items-center gap-2.5 text-ink">
               <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -504,7 +515,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 8. Private Archive Newsletter & VIP Drops */}
       <section className="bg-canvas py-14 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-xl border border-border bg-paper p-7 sm:p-8 text-center shadow-xs">
           <span className="type-label text-[11px] uppercase tracking-widest text-ink-soft">

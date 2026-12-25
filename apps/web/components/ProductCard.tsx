@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Product } from "@/types";
+import type { Product } from "@/types";
+import QuickAddButton from "./QuickAddButton";
 
 interface ProductCardProps {
   product: Product;
@@ -23,8 +24,7 @@ export default function ProductCard({ product }: ProductCardProps) {
         />
       </Link>
 
-      {/* Editorial Bottom Typography (Matches Exact Reference Image) */}
-      <div className="p-3.5 sm:p-4.5 pt-2 flex flex-col justify-between">
+      <div className="p-3.5 sm:p-4.5 pt-2 flex flex-1 flex-col justify-between">
         <div>
           <Link
             href={`/products/${product.id}`}
@@ -33,24 +33,26 @@ export default function ProductCard({ product }: ProductCardProps) {
             {product.title}
           </Link>
 
-          {/* Micro-caption subtext */}
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-ink-soft font-mono line-clamp-1">
-            {product.fabric
-              ? `available in ${product.fabric}`
-              : `available in ${product.category}`}
+          <p className="mt-1 text-[11px] text-ink-soft leading-relaxed line-clamp-2">
+            {product.description}
           </p>
         </div>
 
-        {/* Compact Price & Action */}
-        <div className="mt-2 pt-2 border-t border-border flex items-center justify-between text-xs font-mono">
-          <span className="font-bold text-ink text-xs">
-            ${product.price.toFixed(2)}
-          </span>
+        <div className="mt-3 pt-2.5 border-t border-border space-y-2.5 font-mono">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-ink text-xs">
+              ${product.price.toFixed(2)}
+            </span>
 
-          <span className="type-label text-[10px] text-ink-soft group-hover:text-ctrl-red transition-colors uppercase tracking-widest flex items-center gap-0.5">
-            <span>View</span>
-            <span aria-hidden="true">→</span>
-          </span>
+            <Link
+              href={`/products/${product.id}`}
+              className="type-label text-[10px] text-ink-soft hover:text-ctrl-red transition-colors uppercase tracking-widest underline underline-offset-4"
+            >
+              View Details
+            </Link>
+          </div>
+
+          <QuickAddButton product={product} compact className="w-full" />
         </div>
       </div>
     </article>
