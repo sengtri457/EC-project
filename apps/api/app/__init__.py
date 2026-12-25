@@ -26,6 +26,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     )
 
     from app.routes.health import health_bp
+    from app.seed import register_cli
 
     app.register_blueprint(health_bp)
+    register_cli(app)
     return app
