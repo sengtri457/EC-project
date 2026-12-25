@@ -1,10 +1,57 @@
+import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getProductById } from "@/data/products";
+import { serverGetProductById } from "@/lib/api";
 import AddToCartButton from "@/components/AddToCartButton";
+import ShareButtons from "@/components/ShareButtons";
 
 export const dynamic = "force-dynamic";
+
+function getSiteOrigin(): string {
+  return (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(
+    /\/+$/,
+    ""
+  );
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const productId = Number(id);
+
+  if (!Number.isInteger(productId) || productId <= 0) {
+    return { title: "Product Not Found - Clothes™ Shop" };
+  }
+
+  const product = await serverGetProductById(productId);
+  if (!product) {
+    return { title: "Product Not Found - Clothes™ Shop" };
+  }
+
+  const siteOrigin = getSiteOrigin();
+  const pageUrl = `${siteOrigin}/products/${product.id}`;
+  const ogImage =
+    product.thumbnail.startsWith("http://") ||
+    product.thumbnail.startsWith("https://")
+      ? product.thumbnail
+      : `${siteOrigin}${product.thumbnail}`;
+
+  return {
+    title: `${product.title} - Clothes™ Shop`,
+    description: product.description,
+    openGraph: {
+      title: `${product.title} - $${product.price.toFixed(2)} USD`,
+      description: product.description,
+      url: pageUrl,
+      type: "website",
+      images: [{ url: ogImage, alt: product.title }],
+    },
+  };
+}
 
 export default async function ProductPage({
   params,
@@ -14,21 +61,27 @@ export default async function ProductPage({
   const { id } = await params;
   const productId = Number(id);
 
-  if (isNaN(productId)) {
+  if (!Number.isInteger(productId) || productId <= 0) {
     notFound();
   }
 
-  const product = getProductById(productId);
-
+  const product = await serverGetProductById(productId);
   if (!product) {
     notFound();
   }
 
+  const inStock = product.stock > 0;
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 bg-backdrop text-ink">
-      {/* Editorial Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="mb-8 flex flex-wrap items-center gap-2 text-xs font-mono text-ink-soft">
-        <Link href="/" className="hover:text-ink transition-colors underline underline-offset-4 decoration-ctrl-red">
+      <nav
+        aria-label="Breadcrumb"
+        className="mb-8 flex flex-wrap items-center gap-2 text-xs font-mono text-ink-soft"
+      >
+        <Link
+          href="/"
+          className="hover:text-ink transition-colors underline underline-offset-4 decoration-ctrl-red"
+        >
           Home
         </Link>
         <span>/</span>
@@ -69,7 +122,6 @@ export default async function ProductPage({
       </nav>
 
       <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
-        {/* Product Media Column */}
         <div className="lg:col-span-7 flex justify-center">
           <div className="relative aspect-square w-full max-h-[520px] overflow-hidden border border-border bg-paper p-6 sm:p-12 shadow-sm flex items-center justify-center">
             <Image
@@ -81,7 +133,6 @@ export default async function ProductPage({
               priority
             />
 
-            {/* Category Pill */}
             <div className="absolute top-4 left-4">
               <span className="border border-border-strong bg-paper px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-ink shadow-sm">
                 {product.category}
@@ -90,34 +141,34 @@ export default async function ProductPage({
           </div>
         </div>
 
-        {/* Product Info & Purchase Column */}
         <div className="lg:col-span-5 flex flex-col justify-between">
           <div>
-            {/* Header info */}
             <div className="flex items-center justify-between text-xs font-mono text-ink-soft">
               <span>REF: CTRL-00{product.id}</span>
-              <div className="flex items-center gap-1">
-                <span className="text-ctrl-red">★</span>
-                <span className="font-semibold text-ink">4.9</span>
-                <span className="text-ink-soft">· Certified Release</span>
-              </div>
+              <span
+                className={`border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                  inStock
+                    ? "border-forest/40 bg-forest/10 text-forest"
+                    : "border-ctrl-red/40 bg-ctrl-red/10 text-ctrl-red"
+                }`}
+              >
+                {inStock ? `In Stock (${product.stock} available)` : "Out of Stock"}
+              </span>
             </div>
 
             <h1 className="type-display mt-3 text-3xl sm:text-4xl text-ink">
               {product.title}
             </h1>
 
-            {/* Price */}
-            <div className="mt-4 flex items-baseline gap-3">
+            <div className="mt-4 flex flex-wrap items-baseline gap-3">
               <span className="font-mono text-3xl font-extrabold text-ink">
                 ${product.price.toFixed(2)} USD
               </span>
               <span className="text-xs font-mono text-ink-soft">
-                Taxes calculated at checkout
+                VAT included · Free Phnom Penh delivery $30+
               </span>
             </div>
 
-            {/* Description */}
             <div className="mt-6 border-t border-border pt-6">
               <h2 className="type-label text-xs uppercase tracking-wider text-ink-soft">
                 Design &amp; Material Specifications
@@ -130,15 +181,24 @@ export default async function ProductPage({
                   Fabric: {product.fabric}
                 </p>
               )}
+              {product.sizes && product.sizes.length > 0 && (
+                <p className="mt-1.5 text-xs font-mono text-ink-soft">
+                  Sizes: {product.sizes.join(", ")}
+                </p>
+              )}
             </div>
 
-            {/* Purchase Options */}
             <div className="mt-8 border-t border-border pt-6">
               <AddToCartButton product={product} />
             </div>
+
+            <ShareButtons
+              productId={product.id}
+              title={product.title}
+              price={product.price}
+            />
           </div>
 
-          {/* Guarantee Badges */}
           <div className="mt-10 border-t border-border pt-6 grid grid-cols-2 gap-4 text-xs font-mono text-ink-soft">
             <div className="border border-border bg-paper p-3 shadow-xs">
               <p className="font-bold text-ink">Insured Dispatch</p>

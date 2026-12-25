@@ -1,42 +1,39 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Product } from "@/types";
+import type { CapsuleGroup, CapsuleMeta } from "@/types";
 import { createSwingSystem, SwingSystem } from "@/lib/swing-system";
-import {
-  CAPSULE_CATEGORIES,
-  getAllCapsuleProducts,
-  CapsuleCategory,
-} from "@/data/products";
 
 interface ClothingRackProps {
-  products?: Product[];
+  capsuleGroups: CapsuleGroup[];
 }
 
-export default function ClothingRack({ products }: ClothingRackProps) {
+export default function ClothingRack({ capsuleGroups }: ClothingRackProps) {
   const router = useRouter();
   const rackRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const swingSystemRef = useRef<SwingSystem | null>(null);
   const isProgrammaticScrollRef = useRef<boolean>(false);
 
-  const [activeCapsuleId, setActiveCapsuleId] = useState<string>("core");
+  const capsules = useMemo<CapsuleMeta[]>(
+    () => capsuleGroups.map((group) => group.capsule),
+    [capsuleGroups]
+  );
+
+  const [activeCapsuleId, setActiveCapsuleId] = useState<string>(
+    capsuleGroups[0]?.capsule.id || "core"
+  );
   const [canScrollLeft, setCanScrollLeft] = useState<boolean>(false);
   const [canScrollRight, setCanScrollRight] = useState<boolean>(true);
   const [leavingSlug, setLeavingSlug] = useState<string | null>(null);
 
-  // 4 capsules × 4 unique products = 16 total hanging garments
-  const capsuleGroups = getAllCapsuleProducts();
+  const currentCapsule =
+    capsules.find((c) => c.id === activeCapsuleId) || capsules[0];
 
-  const currentCapsule: CapsuleCategory =
-    CAPSULE_CATEGORIES.find((c) => c.id === activeCapsuleId) ||
-    CAPSULE_CATEGORIES[0];
-
-  // Initialize swing physics on the normal rack
   useEffect(() => {
-    if (!rackRef.current) return;
+    if (!rackRef.current || capsuleGroups.length === 0) return;
 
     const timer = setTimeout(() => {
       if (!rackRef.current) return;
@@ -54,9 +51,8 @@ export default function ClothingRack({ products }: ClothingRackProps) {
       swingSystemRef.current?.destroy();
       swingSystemRef.current = null;
     };
-  }, []);
+  }, [capsuleGroups.length]);
 
-  // Update arrow buttons state
   const updateScrollState = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
@@ -65,11 +61,10 @@ export default function ClothingRack({ products }: ClothingRackProps) {
     setCanScrollRight(el.scrollLeft < maxScroll - 20);
   }, []);
 
-  // Dynamic ScrollSpy: detect which capsule is currently centered on the rack
   const handleScroll = useCallback(() => {
     updateScrollState();
 
-    if (isProgrammaticScrollRef.current) return;
+    if (isProgrammaticScrollRef.current || capsuleGroups.length === 0) return;
 
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -104,7 +99,10 @@ export default function ClothingRack({ products }: ClothingRackProps) {
     return () => window.removeEventListener("resize", updateScrollState);
   }, [updateScrollState]);
 
-  // Click tab: smoothly slide clothes along the fixed rail directly to that capsule
+  if (!currentCapsule || capsuleGroups.length === 0) {
+    return null;
+  }
+
   const handleTabClick = (capsuleId: string) => {
     isProgrammaticScrollRef.current = true;
     setActiveCapsuleId(capsuleId);
@@ -127,7 +125,6 @@ export default function ClothingRack({ products }: ClothingRackProps) {
     }, 550);
   };
 
-  // Arrow button clicks
   const handleScrollBy = (direction: "left" | "right") => {
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -138,7 +135,6 @@ export default function ClothingRack({ products }: ClothingRackProps) {
     });
   };
 
-  // Wheel horizontal mapping
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && scrollContainerRef.current) {
       scrollContainerRef.current.scrollLeft += e.deltaY * 0.9;
@@ -147,7 +143,7 @@ export default function ClothingRack({ products }: ClothingRackProps) {
 
   const handlePointerEnter = (
     index: number,
-    event?: React.PointerEvent<HTMLAnchorElement>,
+    event?: React.PointerEvent<HTMLAnchorElement>
   ) => {
     const dir = event && event.movementX < 0 ? 1 : -1;
     swingSystemRef.current?.push(index, 28 * dir);
@@ -155,7 +151,7 @@ export default function ClothingRack({ products }: ClothingRackProps) {
 
   const handleGarmentClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
-    productId: number,
+    productId: number
   ) => {
     e.preventDefault();
     setLeavingSlug(String(productId));
@@ -168,34 +164,28 @@ export default function ClothingRack({ products }: ClothingRackProps) {
 
   return (
     <section className="studio-sweep relative flex min-h-[85vh] sm:min-h-[92vh] flex-col justify-between overflow-x-clip px-[clamp(1rem,4vw,3.5rem)] pt-6 sm:pt-8 pb-6">
-      {/* Soft Ambient Studio Spotlight on the Wall */}
       <div className="studio-spotlight-backdrop" aria-hidden="true" />
 
-      {/* Refined Minimalist Atelier Header */}
       <div className="flex flex-col items-center text-center px-4 relative z-10 max-w-2xl mx-auto">
-        {/* Dynamic Capsule Badge */}
         <span className="font-mono text-[10px] tracking-widest uppercase text-terracotta bg-terracotta/5 border border-terracotta/20 px-3 py-1 rounded-full mb-2 inline-flex items-center gap-1.5 transition-all duration-300">
           <span className="h-1.5 w-1.5 rounded-full bg-terracotta animate-pulse" />
           {currentCapsule.badge}
         </span>
 
-        {/* Display Title */}
         <h1 className="type-display text-[clamp(2rem,4vw,3.5rem)] font-normal tracking-tight text-ink text-balance leading-[1.1]">
           Minimalism for <span className="block sm:inline">Everyday Living</span>
         </h1>
 
-        {/* Dynamic Editorial Subtitle */}
         <p className="mt-2 text-xs sm:text-sm text-ink-soft max-w-md text-balance leading-relaxed min-h-[2.5rem] flex items-center justify-center transition-opacity duration-300">
           {currentCapsule.subtitle}
         </p>
 
-        {/* Capsule Navigation Tabs (ScrollSpy Synced) */}
         <div
           role="tablist"
           aria-label="Collection capsules"
           className="mt-6 inline-flex max-w-[calc(100vw-2rem)] items-center gap-1.5 sm:gap-2.5 p-1 sm:p-1.5 rounded-full border border-border/80 bg-paper/90 backdrop-blur-xs shadow-xs overflow-x-auto scrollbar-none"
         >
-          {CAPSULE_CATEGORIES.map((capsule) => {
+          {capsules.map((capsule) => {
             const isActive = activeCapsuleId === capsule.id;
             return (
               <button
@@ -229,9 +219,7 @@ export default function ClothingRack({ products }: ClothingRackProps) {
         </div>
       </div>
 
-      {/* Normal Physical Clothes Rack with Horizontal Sliding Hangers */}
       <div className="relative z-10 mt-6 sm:mt-10 py-4 sm:py-8">
-        {/* Floating Left Navigation Arrow Button */}
         {canScrollLeft && (
           <button
             type="button"
@@ -243,7 +231,6 @@ export default function ClothingRack({ products }: ClothingRackProps) {
           </button>
         )}
 
-        {/* Floating Right Navigation Arrow Button */}
         {canScrollRight && (
           <button
             type="button"
@@ -255,12 +242,9 @@ export default function ClothingRack({ products }: ClothingRackProps) {
           </button>
         )}
 
-        {/* Normal Physical Rack Frame */}
         <div ref={rackRef} className="rack min-h-[36vh] relative">
-          {/* Stationary Chrome Rail spanning across the screen */}
           <div className="rail" aria-hidden="true" />
 
-          {/* Hangers Sliding Horizontally Along the Rail */}
           <div
             ref={scrollContainerRef}
             onScroll={handleScroll}
@@ -286,7 +270,7 @@ export default function ClothingRack({ products }: ClothingRackProps) {
                     const defaultWidth = isTrouser ? 620 : 670;
                     const width = Math.max(
                       product.imageWidth || defaultWidth,
-                      isTrouser ? 620 : 650,
+                      isTrouser ? 620 : 650
                     );
 
                     return (
@@ -324,7 +308,6 @@ export default function ClothingRack({ products }: ClothingRackProps) {
                             />
                           </span>
 
-                          {/* Tactile Swing Tag on Red Thread */}
                           <div className="tag" aria-hidden="true">
                             <div className="tag-thread" />
                             <div className="tag-card border border-border bg-paper shadow-sm">
@@ -341,7 +324,6 @@ export default function ClothingRack({ products }: ClothingRackProps) {
                           </div>
                         </a>
 
-                        {/* Mobile Touch Caption (Always visible on mobile/tablets where mouse hover is absent) */}
                         <div className="mt-2.5 flex flex-col items-center text-center px-1 md:hidden max-w-[170px] pointer-events-none select-none">
                           <span className="text-[9px] font-mono tracking-wider uppercase text-ink-soft">
                             {product.category}
@@ -354,7 +336,6 @@ export default function ClothingRack({ products }: ClothingRackProps) {
                           </span>
                         </div>
 
-                        {/* Dynamic Floor Shadow */}
                         <span
                           data-shadow="true"
                           className="floor-shadow"
@@ -370,7 +351,6 @@ export default function ClothingRack({ products }: ClothingRackProps) {
         </div>
       </div>
 
-      {/* Atmospheric Footer Hints */}
       <footer className="flex flex-col items-center justify-center pb-2 pt-2 gap-2 relative z-10">
         <div className="inline-flex items-center gap-2 rounded-full border border-border bg-paper/90 px-3.5 py-1 shadow-xs text-[11px] font-mono text-ink-soft">
           <span>&larr; Drag or swipe rail to explore pieces &rarr;</span>
