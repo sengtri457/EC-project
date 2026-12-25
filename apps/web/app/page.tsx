@@ -15,7 +15,9 @@ export default async function Home() {
   ]);
 
   const pieces = allProducts.slice(0, 4);
-  const featuredProducts = allProducts.slice(0, 8);
+  const featuredProducts = [...allProducts]
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 8);
   const menCount = allProducts.filter(
     (p) => p.audience === "men" || p.audience === "unisex"
   ).length;
@@ -263,10 +265,10 @@ export default async function Home() {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between border-b-2 border-ink pb-3 mb-6 gap-2">
             <div>
               <span className="type-label text-[11px] uppercase tracking-widest text-ink-soft block">
-                Popular in Phnom Penh
+                New Arrivals
               </span>
               <h2 className="type-display text-2xl sm:text-3xl font-semibold text-ink mt-0.5">
-                Most Loved This Week
+                Latest in the Store
               </h2>
             </div>
             <Link
