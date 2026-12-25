@@ -4,6 +4,13 @@ from app.extensions import db
 
 class Product(db.Model):
     __tablename__ = "products"
+    __table_args__ = (
+        db.CheckConstraint("price >= 0", name="ck_products_price_non_negative"),
+        db.CheckConstraint("stock >= 0", name="ck_products_stock_non_negative"),
+        db.CheckConstraint(
+            "status IN ('active', 'inactive')", name="ck_products_status_valid"
+        ),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     slug = db.Column(db.String(180), unique=True, nullable=True, index=True)
@@ -14,15 +21,22 @@ class Product(db.Model):
     image_url = db.Column(db.String(1024), nullable=False)
     status = db.Column(db.String(20), nullable=False, default="active", index=True)
 
-    category = db.Column(db.String(80), nullable=False, default="Clothes")
+    category_id = db.Column(
+        db.Integer,
+        db.ForeignKey("categories.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    capsule_id = db.Column(
+        db.Integer,
+        db.ForeignKey("capsules.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     audience = db.Column(db.String(20), nullable=True, default="unisex")
-    department = db.Column(db.String(30), nullable=True, default="clothes")
-    subcategory = db.Column(db.String(40), nullable=True, default="tshirt")
     fabric = db.Column(db.String(160), nullable=True)
-    sizes = db.Column(db.JSON, nullable=True)
     image_width = db.Column(db.Integer, nullable=True)
     image_height = db.Column(db.Integer, nullable=True)
-    capsule_id = db.Column(db.String(40), nullable=True, index=True)
 
     created_at = db.Column(
         db.DateTime(timezone=True),
@@ -36,7 +50,31 @@ class Product(db.Model):
         nullable=False,
     )
 
+    category_rel = db.relationship("Category", back_populates="products", lazy="selectin")
+    capsule = db.relationship("Capsule", back_populates="products", lazy="selectin")
+    size_rows = db.relationship(
+        "ProductSize",
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="ProductSize.sort_order",
+        lazy="selectin",
+    )
+
     def to_dict(self) -> dict:
+        cat = self.category_rel
+        if cat is not None and cat.parent is not None:
+            department = cat.parent.slug
+            subcategory = cat.slug
+            category_name = cat.name
+        elif cat is not None:
+            department = cat.slug
+            subcategory = None
+            category_name = cat.name
+        else:
+            department = None
+            subcategory = None
+            category_name = None
+
         return {
             "id": self.id,
             "slug": self.slug,
@@ -48,15 +86,48 @@ class Product(db.Model):
             "thumbnail": self.image_url,
             "image_url": self.image_url,
             "status": self.status,
-            "category": self.category,
+            "categoryId": self.category_id,
+            "category": category_name,
             "audience": self.audience,
-            "department": self.department,
-            "subcategory": self.subcategory,
+            "department": department,
+            "subcategory": subcategory,
             "fabric": self.fabric,
-            "sizes": self.sizes or [],
+            "sizes": [row.size_label for row in self.size_rows],
             "imageWidth": self.image_width,
             "imageHeight": self.image_height,
-            "capsuleId": self.capsule_id,
+            "capsuleId": self.capsule.slug if self.capsule is not None else None,
             "createdAt": self.created_at.isoformat() if self.created_at else None,
             "updatedAt": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class ProductSize(db.Model):
+    __tablename__ = "product_sizes"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "product_id", "size_label", name="uq_product_sizes_product_label"
+        ),
+        db.CheckConstraint(
+            "sort_order >= 0", name="ck_product_sizes_sort_order_non_negative"
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(
+        db.Integer,
+        db.ForeignKey("products.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    size_label = db.Column(db.String(20), nullable=False)
+    sort_order = db.Column(db.Integer, nullable=False, default=0)
+
+    product = db.relationship("Product", back_populates="size_rows")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "productId": self.product_id,
+            "sizeLabel": self.size_label,
+            "sortOrder": self.sort_order,
         }
