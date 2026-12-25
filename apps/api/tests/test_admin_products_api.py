@@ -1,0 +1,173 @@
+from app.seed import seed_database
+
+
+def _seed_and_login(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@clothes-shop.com")
+    monkeypatch.setenv("ADMIN_PASSWORD", "AdminPass123!")
+    monkeypatch.setenv("ADMIN_NAME", "Clothes Shop Admin")
+    seed_database()
+    resp = client.post(
+        "/api/admin/login",
+        json={"email": "admin@clothes-shop.com", "password": "AdminPass123!"},
+    )
+    assert resp.status_code == 200
+
+
+def test_admin_products_endpoints_require_auth(app, client, monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@clothes-shop.com")
+    monkeypatch.setenv("ADMIN_PASSWORD", "AdminPass123!")
+    monkeypatch.setenv("ADMIN_NAME", "Clothes Shop Admin")
+    seed_database()
+
+    assert client.get("/api/admin/products").status_code == 401
+    assert client.post("/api/admin/products", json={}).status_code == 401
+    assert client.get("/api/admin/products/1").status_code == 401
+    assert client.put("/api/admin/products/1", json={}).status_code == 401
+    assert client.delete("/api/admin/products/1").status_code == 401
+
+
+def test_admin_create_list_get_and_validation(app, client, monkeypatch):
+    _seed_and_login(client, monkeypatch)
+
+    assert client.post("/api/admin/products", json={"description": "x", "price": 10, "stock": 1, "image_url": "/a.webp"}).status_code == 400
+    assert client.post("/api/admin/products", json={"name": "Item", "description": "", "price": 10, "stock": 1, "image_url": "/a.webp"}).status_code == 400
+    assert client.post("/api/admin/products", json={"name": "Item", "description": "desc", "price": -5, "stock": 1, "image_url": "/a.webp"}).status_code == 400
+    assert client.post("/api/admin/products", json={"name": "Item", "description": "desc", "price": 10, "stock": -1, "image_url": "/a.webp"}).status_code == 400
+    assert client.post("/api/admin/products", json={"name": "Item", "description": "desc", "price": 10, "stock": 1, "image_url": "/a.webp", "status": "archived"}).status_code == 400
+    assert client.post("/api/admin/products", json={"name": "Item", "description": "desc", "price": 10, "stock": 1, "image_url": "javascript:alert(1)"}).status_code == 400
+
+    first_resp = client.post(
+        "/api/admin/products",
+        json={
+            "name": "Boxy Studio Hoodie",
+            "description": "Heavyweight brushed cotton hoodie.",
+            "price": 145.5,
+            "stock": 12,
+            "image_url": "https://example.com/hoodie.webp",
+            "status": "active",
+            "subcategory": "hoodies",
+            "capsuleId": "core",
+            "sizes": ["S", "M", "L"],
+        },
+    )
+    assert first_resp.status_code == 201
+    first = first_resp.get_json()["product"]
+    assert first["title"] == "Boxy Studio Hoodie"
+    assert first["slug"] == "boxy-studio-hoodie"
+    assert first["price"] == 145.5
+    assert first["stock"] == 12
+    assert first["department"] == "clothes"
+    assert first["subcategory"] == "hoodies"
+    assert first["capsuleId"] == "core"
+    assert first["sizes"] == ["S", "M", "L"]
+
+    dup_resp = client.post(
+        "/api/admin/products",
+        json={
+            "name": "Boxy Studio Hoodie",
+            "description": "Second edition inactive hoodie.",
+            "price": 150,
+            "stock": 0,
+            "image_url": "/collection/hoodie-2.webp",
+            "status": "inactive",
+        },
+    )
+    assert dup_resp.status_code == 201
+    second = dup_resp.get_json()["product"]
+    assert second["slug"] == "boxy-studio-hoodie-2"
+    assert second["status"] == "inactive"
+
+    list_resp = client.get("/api/admin/products")
+    assert list_resp.status_code == 200
+    list_body = list_resp.get_json()
+    assert list_body["total"] == 28
+    ids = [item["id"] for item in list_body["products"]]
+    assert first["id"] in ids
+    assert second["id"] in ids
+
+    assert client.get(f"/api/admin/products/{second['id']}").status_code == 200
+    assert client.get("/api/admin/products/999999").status_code == 404
+
+
+def test_admin_update_product_toggles_visibility_and_replaces_sizes(
+    app, client, monkeypatch
+):
+    _seed_and_login(client, monkeypatch)
+
+    created = client.post(
+        "/api/admin/products",
+        json={
+            "title": "Merino Rib Sweater",
+            "description": "Soft merino wool knit.",
+            "price": 160,
+            "stock": 8,
+            "thumbnail": "/collection/sweater.webp",
+            "status": "active",
+            "sizes": ["S", "M"],
+        },
+    )
+    assert created.status_code == 201
+    pid = created.get_json()["product"]["id"]
+    assert client.get(f"/api/products/{pid}").status_code == 200
+
+    updated = client.put(
+        f"/api/admin/products/{pid}",
+        json={
+            "title": "Merino Rib Sweater V2",
+            "price": 175.25,
+            "stock": 5,
+            "status": "inactive",
+            "sizes": ["M", "L", "XL"],
+        },
+    )
+    assert updated.status_code == 200
+    product = updated.get_json()["product"]
+    assert product["title"] == "Merino Rib Sweater V2"
+    assert product["price"] == 175.25
+    assert product["stock"] == 5
+    assert product["status"] == "inactive"
+    assert product["sizes"] == ["M", "L", "XL"]
+
+    assert client.get(f"/api/products/{pid}").status_code == 404
+    public_ids = [item["id"] for item in client.get("/api/products").get_json()["products"]]
+    assert pid not in public_ids
+
+    admin_get = client.get(f"/api/admin/products/{pid}")
+    assert admin_get.status_code == 200
+    assert admin_get.get_json()["product"]["status"] == "inactive"
+
+
+def test_admin_delete_product_preserves_order_item_history(app, client, monkeypatch):
+    _seed_and_login(client, monkeypatch)
+
+    order_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": {
+                "name": "Dara Sok",
+                "email": "dara@example.com",
+                "phone": "012999888",
+                "cityProvince": "Phnom Penh",
+                "streetAddress": "St 51",
+                "shippingMethod": "phnom_penh_express",
+                "paymentMethod": "cod",
+            },
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert order_resp.status_code == 201
+    order_code = order_resp.get_json()["order"]["id"]
+
+    delete_resp = client.delete("/api/admin/products/1")
+    assert delete_resp.status_code == 200
+    assert delete_resp.get_json() == {"deleted": True, "id": 1}
+
+    assert client.get("/api/admin/products/1").status_code == 404
+    assert client.delete("/api/admin/products/1").status_code == 404
+
+    order_lookup = client.get(f"/api/orders/{order_code}")
+    assert order_lookup.status_code == 200
+    item = order_lookup.get_json()["order"]["items"][0]
+    assert item["title"] == "Raw Denim Jacket"
+    assert item["price"] == 220.0
+    assert item["productId"] == 0
