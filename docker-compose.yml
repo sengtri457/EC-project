@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: clothes-shop-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: clothes_shop
+    ports:
+      - "5432:5432"
+    volumes:
+      - clothes_shop_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d clothes_shop"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  clothes_shop_pgdata:
