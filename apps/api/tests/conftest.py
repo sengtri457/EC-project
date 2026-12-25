@@ -1,0 +1,31 @@
+import os
+import pytest
+from app import create_app
+from app.extensions import db as _db
+
+
+@pytest.fixture()
+def app():
+    test_db_url = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
+    application = create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "SQLALCHEMY_DATABASE_URI": test_db_url,
+            "KHQR_ALLOW_DEMO_CONFIRM": True,
+            "BAKONG_ACCOUNT_ID": "clothes_shop@aclb",
+            "BAKONG_MERCHANT_NAME": "Clothes Shop",
+            "BAKONG_MERCHANT_CITY": "Phnom Penh",
+            "BAKONG_API_TOKEN": "",
+        }
+    )
+    with application.app_context():
+        _db.create_all()
+        yield application
+        _db.session.remove()
+        _db.drop_all()
+
+
+@pytest.fixture()
+def client(app):
+    return app.test_client()
