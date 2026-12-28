@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { getCartLineKey } from "@/lib/cartKey";
+import { validateCart } from "@/lib/api";
+import type { CartValidationItem } from "@/types";
 import CartItemRow from "@/components/CartItemRow";
 import OrderSummary from "@/components/OrderSummary";
 import OrderStepper from "@/components/OrderStepper";
@@ -20,6 +23,87 @@ export default function CartPage() {
     isAllSelected,
     toggleSelectAll,
   } = useCart();
+
+  const [validationMap, setValidationMap] = useState<
+    Record<string, CartValidationItem>
+  >({});
+
+  const cartSignature = items
+    .map((item) => `${item.productId}:${item.size ?? ""}:${item.quantity}`)
+    .join("|");
+
+  useEffect(() => {
+    if (!isLoaded || items.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+    const payload = items.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+      size: item.size,
+    }));
+
+    validateCart(payload)
+      .then((res) => {
+        if (cancelled) return;
+        const nextMap: Record<string, CartValidationItem> = {};
+        for (const entry of res.items) {
+          if (entry.productId !== null) {
+            nextMap[getCartLineKey(entry.productId, entry.size ?? undefined)] =
+              entry;
+          }
+        }
+        setValidationMap(nextMap);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setValidationMap({});
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoaded, cartSignature]);
+
+  const unavailableIssues: string[] = [];
+  const priceNotices: string[] = [];
+  let hasSelectedUnavailable = false;
+
+  for (const item of items) {
+    const key = getCartLineKey(item.productId, item.size);
+    const result = validationMap[key];
+    if (!result) continue;
+
+    const label = item.size ? `${item.title} (Size ${item.size})` : item.title;
+    if (!result.available) {
+      if (item.selected !== false) {
+        hasSelectedUnavailable = true;
+      }
+      if (result.reason === "insufficient_stock") {
+        unavailableIssues.push(
+          `${label}: only ${result.availableStock} left in stock (you selected ${item.quantity}).`
+        );
+      } else if (result.reason === "invalid_size") {
+        unavailableIssues.push(
+          `${label}: selected size is no longer available. Please remove and re-select a size.`
+        );
+      } else {
+        unavailableIssues.push(
+          `${label}: no longer available for purchase. Please remove it from your bag.`
+        );
+      }
+    } else if (
+      result.livePrice !== null &&
+      Math.abs(result.livePrice - item.price) > 0.009
+    ) {
+      priceNotices.push(
+        `${label}: live price is now $${result.livePrice.toFixed(2)} (bag showed $${item.price.toFixed(2)}). Checkout will use the live price.`
+      );
+    }
+  }
 
   if (!isLoaded) {
     return (
@@ -100,6 +184,42 @@ export default function CartPage() {
         </div>
       </div>
 
+      {(unavailableIssues.length > 0 || priceNotices.length > 0) && (
+        <div
+          role="alert"
+          className="mb-6 border border-ctrl-red/40 bg-ctrl-red/10 p-4 text-xs font-mono text-ink space-y-2"
+        >
+          {unavailableIssues.length > 0 && (
+            <div className="space-y-1">
+              <p className="font-bold uppercase tracking-wider text-ctrl-red">
+                Inventory Update Required
+              </p>
+              <ul className="list-disc pl-5 space-y-0.5 text-ink">
+                {unavailableIssues.map((msg) => (
+                  <li key={msg}>{msg}</li>
+                ))}
+              </ul>
+              <p className="text-[11px] text-ink-soft">
+                Adjust quantities or remove unavailable pieces before proceeding
+                to checkout.
+              </p>
+            </div>
+          )}
+          {priceNotices.length > 0 && (
+            <div className="space-y-1">
+              <p className="font-bold uppercase tracking-wider text-ink">
+                Price Updated
+              </p>
+              <ul className="list-disc pl-5 space-y-0.5 text-ink-soft">
+                {priceNotices.map((msg) => (
+                  <li key={msg}>{msg}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
         {/* Item Rows */}
         <div className="space-y-4 lg:col-span-8">
@@ -132,7 +252,7 @@ export default function CartPage() {
             total={selectedTotal}
             itemCount={selectedItemCount}
             showCheckoutButton
-            disabledCheckout={selectedItemCount === 0}
+            disabledCheckout={selectedItemCount === 0 || hasSelectedUnavailable}
           />
         </div>
       </div>

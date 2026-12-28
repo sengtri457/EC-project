@@ -3,6 +3,7 @@ import {
   AdminUser,
   CanonicalOrderStatus,
   CapsuleGroup,
+  CartValidationResponse,
   CreateOrderPayload,
   CreateOrderResponse,
   KhqrVerifyResponse,
@@ -170,6 +171,15 @@ export async function serverGetOrderByCode(
   return { status: "ok", data };
 }
 
+export async function validateCart(
+  items: { productId: number; quantity: number; size?: string }[]
+): Promise<CartValidationResponse> {
+  return clientFetch<CartValidationResponse>("/api/cart/validate", {
+    method: "POST",
+    body: JSON.stringify({ items }),
+  });
+}
+
 export async function createOrder(
   payload: CreateOrderPayload
 ): Promise<CreateOrderResponse> {
@@ -186,6 +196,16 @@ export async function getOrderByCode(
   return clientFetch<CreateOrderResponse>(
     `/api/orders/${encodeURIComponent(orderCode)}${buildReceiptTokenQuery(token)}`
   );
+}
+
+export async function lookupOrder(
+  orderCode: string,
+  contact: string
+): Promise<CreateOrderResponse> {
+  return clientFetch<CreateOrderResponse>("/api/orders/lookup", {
+    method: "POST",
+    body: JSON.stringify({ orderCode, contact }),
+  });
 }
 
 export async function verifyKhqr(

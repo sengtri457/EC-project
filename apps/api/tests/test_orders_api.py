@@ -563,3 +563,54 @@ def test_order_requires_valid_size_and_updates_and_restores_size_stock(
     assert next(r for r in restored.size_rows if r.size_label == "M").stock == size_m_before
     assert next(r for r in restored.size_rows if r.size_label == "L").stock == size_l_before
     assert restored.stock == total_before
+
+
+def test_order_lookup_requires_matching_order_code_and_contact(app, client, monkeypatch):
+    _seed(monkeypatch)
+    created = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(email="track@example.com", phone="012555666"),
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert created.status_code == 201
+    order_code = created.get_json()["order"]["id"]
+
+    missing_fields = client.post("/api/orders/lookup", json={"orderCode": order_code})
+    assert missing_fields.status_code == 400
+
+    mismatch = client.post(
+        "/api/orders/lookup",
+        json={"orderCode": order_code, "contact": "wrong@example.com"},
+    )
+    assert mismatch.status_code == 404
+
+    unknown_code = client.post(
+        "/api/orders/lookup",
+        json={"orderCode": "ORD-MISSING-000", "contact": "track@example.com"},
+    )
+    assert unknown_code.status_code == 404
+
+    ok_email = client.post(
+        "/api/orders/lookup",
+        json={"orderCode": order_code, "contact": "TRACK@example.com"},
+    )
+    assert ok_email.status_code == 200
+    email_body = ok_email.get_json()
+    assert email_body["order"]["id"] == order_code
+    assert email_body["receiptToken"]
+
+    ok_phone = client.post(
+        "/api/orders/lookup",
+        json={"orderCode": order_code, "contact": "012 555 666"},
+    )
+    assert ok_phone.status_code == 200
+    assert ok_phone.get_json()["order"]["id"] == order_code
+
+    ok_lower_code = client.post(
+        "/api/orders/lookup",
+        json={"orderCode": order_code.lower(), "contact": "track@example.com"},
+    )
+    assert ok_lower_code.status_code == 200
+    assert ok_lower_code.get_json()["order"]["id"] == order_code

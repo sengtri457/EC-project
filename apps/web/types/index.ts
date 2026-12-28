@@ -66,6 +66,29 @@ export type CartItem = {
   lineTotal?: number;
 };
 
+export type CartValidationReason =
+  | "missing"
+  | "inactive"
+  | "invalid_size"
+  | "insufficient_stock"
+  | "invalid_quantity"
+  | null;
+
+export type CartValidationItem = {
+  productId: number | null;
+  size: string | null;
+  available: boolean;
+  reason: CartValidationReason;
+  livePrice: number | null;
+  availableStock: number;
+  title: string | null;
+};
+
+export type CartValidationResponse = {
+  items: CartValidationItem[];
+  hasIssues: boolean;
+};
+
 export type ShippingMethod =
   | "phnom_penh_express"
   | "phnom_penh_standard"

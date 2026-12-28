@@ -31,11 +31,34 @@ export function buildInvoiceHtml(order: Order): string {
     ? "Phnom Penh Standard Delivery"
     : `Provincial Delivery (${cityProv})`;
 
+  const isPaid = order.status === "paid" || order.paymentStatus === "paid";
+  const statusBadgeLabel =
+    order.status === "cancelled"
+      ? "Cancelled"
+      : order.status === "delivered"
+        ? "Delivered"
+        : order.status === "shipped"
+          ? "Shipped"
+          : order.status === "processing"
+            ? "Processing"
+            : isPaid
+              ? "Paid"
+              : "Pending Payment";
+
+  const totalsLabel =
+    order.status === "cancelled"
+      ? "Order Total"
+      : isPaid
+        ? "Amount Paid"
+        : "Total Due";
+
   const paymentMethodLabel = order.customer.paymentMethod === "khqr"
     ? "KHQR (Bakong / ABA Mobile)"
     : order.customer.paymentMethod === "cod"
     ? "Cash on Delivery (Pay to Rider)"
-    : `Card Authorization (•••• ${order.customer.cardNumberLast4 || "4242"})`;
+    : order.customer.cardNumberLast4
+    ? `Card Payment (ending ${escapeHtml(order.customer.cardNumberLast4)})`
+    : "Card Payment";
 
   const formattedDate = new Date(order.createdAt).toLocaleDateString("en-US", {
     year: "numeric",
@@ -77,7 +100,7 @@ export function buildInvoiceHtml(order: Order): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tax Invoice ${safeOrderId} — Clothes™ Cambodia</title>
+  <title>Tax Invoice ${safeOrderId} - Clothes™ Cambodia</title>
   <style>
     * {
       box-sizing: border-box;
@@ -328,7 +351,7 @@ export function buildInvoiceHtml(order: Order): string {
         </div>
       </div>
       <div>
-        <span class="order-badge">Confirmed Order</span>
+        <span class="order-badge">${statusBadgeLabel}</span>
       </div>
     </div>
 
@@ -412,7 +435,7 @@ export function buildInvoiceHtml(order: Order): string {
         </div>
         <div class="totals-row final">
           <div>
-            <span class="total-title">Total Due</span>
+            <span class="total-title">${totalsLabel}</span>
             <span class="total-khr">≈ ${totalKhrString}</span>
           </div>
           <span class="total-usd">$${order.total.toFixed(2)}</span>

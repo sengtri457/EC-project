@@ -62,10 +62,13 @@ function LoginForm() {
             {user.name.charAt(0)}
           </div>
           <span className="type-label text-[10px] uppercase tracking-widest text-ink-soft">
-            Active Account
+            Local Demo Profile
           </span>
           <h2 className="type-display mt-2 text-2xl font-bold text-ink">{user.name}</h2>
           <p className="mt-1 font-mono text-xs text-ink-soft">{user.email}</p>
+          <p className="mt-2 text-[11px] font-mono text-ink-soft">
+            Saved in this browser only for faster checkout autofill.
+          </p>
           {user.phone && <p className="font-mono text-xs text-ink-soft">Tel: {user.phone}</p>}
 
           {user.address && (
@@ -88,15 +91,21 @@ function LoginForm() {
           <div className="mt-8 flex flex-col gap-3">
             <Link
               href={redirectUrl}
-              className="type-label inline-flex items-center justify-center bg-ink py-3 text-xs uppercase tracking-widest text-paper hover:bg-ink-soft transition-colors"
+              className="type-label inline-flex min-h-[44px] items-center justify-center bg-ink py-3 text-xs uppercase tracking-widest text-paper hover:bg-ink-soft transition-colors"
             >
               Continue to {redirectUrl.includes("checkout") ? "Checkout" : "Catalog"}
             </Link>
+            <Link
+              href="/orders/track"
+              className="type-label inline-flex min-h-[44px] items-center justify-center border border-border-strong bg-canvas py-3 text-xs uppercase tracking-widest text-ink hover:border-ink transition-colors"
+            >
+              Track an Existing Order
+            </Link>
             <button
               onClick={logout}
-              className="type-label inline-flex items-center justify-center border border-border py-2.5 text-xs uppercase tracking-widest text-ink hover:text-ctrl-red hover:border-ctrl-red transition-colors cursor-pointer"
+              className="type-label inline-flex min-h-[44px] items-center justify-center border border-border py-2.5 text-xs uppercase tracking-widest text-ink hover:text-ctrl-red hover:border-ctrl-red transition-colors cursor-pointer"
             >
-              Sign Out
+              Clear Local Profile
             </button>
           </div>
         </div>
@@ -108,14 +117,23 @@ function LoginForm() {
     <div className="mx-auto max-w-lg px-4 py-16 sm:px-6">
       <div className="text-center mb-8">
         <span className="type-label text-xs uppercase tracking-widest text-ink-soft">
-          Member Access
+          Local Demo Checkout Profiles
         </span>
         <h1 className="type-display mt-2 text-3xl font-normal text-ink sm:text-4xl">
-          {isSignUp ? "Create an Account" : "Welcome Back"}
+          {isSignUp ? "Save Local Profile" : "Checkout Autofill Profile"}
         </h1>
-        <p className="mt-2 text-xs font-mono text-ink-soft">
-          Sign in for faster checkout, order tracking, and receipt access.
+        <p className="mt-2 text-xs font-mono text-ink-soft leading-relaxed">
+          Customer accounts are not stored on the backend. These demo profiles
+          live only in this browser to prefill shipping details during checkout.
         </p>
+        <div className="mt-4">
+          <Link
+            href="/orders/track"
+            className="type-label inline-flex min-h-[44px] items-center justify-center border border-ink bg-paper px-5 py-2.5 text-xs uppercase tracking-wider text-ink hover:bg-canvas transition-colors"
+          >
+            Track an Existing Order &rarr;
+          </Link>
+        </div>
       </div>
 
       <div className="border border-border bg-paper p-6 sm:p-8 shadow-sm">
@@ -216,7 +234,7 @@ function LoginForm() {
         {/* Demo Login Quick-Bar */}
         <div className="mt-8 border-t border-border pt-6">
           <span className="type-label block text-[10px] uppercase tracking-wider text-ink-soft text-center mb-3">
-            1-Click Cambodia Test Profiles
+            1-Click Local Demo Profiles (Browser Only)
           </span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {DEMO_USERS.map((demo, idx) => (

@@ -155,3 +155,55 @@ def test_list_capsules_returns_curated_capsules_with_only_active_products(
     assert core_group["capsule"]["productIds"] == [2, 3, 4]
     assert [item["id"] for item in core_group["products"]] == [2, 3, 4]
     assert [len(group["products"]) for group in groups] == [3, 4, 4, 4]
+
+
+def test_validate_cart_returns_live_prices_and_stock_issues(app, client, monkeypatch):
+    _seed(monkeypatch)
+    product = db.session.get(Product, 1)
+    product.status = "inactive"
+    db.session.commit()
+    p3_price = float(db.session.get(Product, 3).price)
+
+    bad = client.post("/api/cart/validate", json={"items": "not-a-list"})
+    assert bad.status_code == 400
+
+    resp = client.post(
+        "/api/cart/validate",
+        json={
+            "items": [
+                {"productId": 1, "quantity": 1, "size": "M"},
+                {"productId": 3, "quantity": 999, "size": "M"},
+                {"productId": 3, "quantity": 1, "size": "XXXL"},
+                {"productId": 999999, "quantity": 1},
+                {"productId": 3, "quantity": 1, "size": "M"},
+            ]
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["hasIssues"] is True
+    results = body["items"]
+    assert len(results) == 5
+
+    assert results[0]["productId"] == 1
+    assert results[0]["available"] is False
+    assert results[0]["reason"] == "inactive"
+
+    assert results[1]["productId"] == 3
+    assert results[1]["available"] is False
+    assert results[1]["reason"] == "insufficient_stock"
+    assert results[1]["livePrice"] == p3_price
+
+    assert results[2]["productId"] == 3
+    assert results[2]["available"] is False
+    assert results[2]["reason"] == "invalid_size"
+
+    assert results[3]["productId"] == 999999
+    assert results[3]["available"] is False
+    assert results[3]["reason"] == "missing"
+
+    assert results[4]["productId"] == 3
+    assert results[4]["available"] is True
+    assert results[4]["reason"] is None
+    assert results[4]["availableStock"] > 0
+    assert results[4]["livePrice"] == p3_price

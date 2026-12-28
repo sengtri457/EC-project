@@ -158,7 +158,7 @@ export default function CatalogFilterDrawer({
                 {selectedAudience !== "all" && `${selectedAudience} • `}
                 {selectedDepartment !== "all" && `${selectedDepartment} • `}
                 {selectedSubcategory !== "all" && `${selectedSubcategory}`}
-                {activeFilterCount === 0 && `&quot;${searchQuery}&quot;`}
+                {activeFilterCount === 0 && `"${searchQuery}"`}
               </span>
               <button
                 type="button"

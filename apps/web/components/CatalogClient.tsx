@@ -119,17 +119,16 @@ export default function CatalogClient({ initialProducts }: CatalogClientProps) {
   };
 
   return (
-    <section id="catalog" className="bg-backdrop px-[clamp(1rem,4vw,3.5rem)] py-16 border-t border-border">
-      {/* Centered Editorial Max-Width Container */}
-      <div className="mx-auto max-w-5xl">
+    <section id="catalog" className="bg-backdrop py-4">
+      <div className="mx-auto max-w-7xl">
         <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 border-b-2 border-ink pb-6">
           <div>
             <span className="type-label text-xs uppercase tracking-widest text-ink-soft block">
-              Lookbook Archive
+              All Products
             </span>
-            <h2 className="type-display mt-2 text-2xl sm:text-3xl lg:text-4xl text-ink">
-              Full Store Catalog
-            </h2>
+            <h1 className="type-display mt-2 text-3xl sm:text-4xl text-ink">
+              Complete Collection
+            </h1>
             <p className="mt-1.5 text-xs sm:text-sm text-ink-soft max-w-lg">
               Explore statement silhouettes across knitwear, tailoring, outerwear, and footwear.
             </p>

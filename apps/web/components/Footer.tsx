@@ -64,7 +64,7 @@ export default function Footer() {
                 Receive Early Access &amp; Editorial Drops
               </h3>
               <p className="mt-1.5 text-xs text-paper/60 leading-relaxed font-sans">
-                Subscribe for private capsule drop alerts, priority restocks, and local styling advice. Enjoy 10% off your inaugural order.
+                Subscribe for private capsule drop alerts, priority restocks, and studio styling notes in Phnom Penh.
               </p>
             </div>
 
@@ -76,7 +76,7 @@ export default function Footer() {
                     <span className="font-semibold uppercase tracking-wider">Welcome to the Capsule</span>
                   </div>
                   <p className="mt-1 text-[11px] text-paper/80">
-                    Use code <strong className="text-paper underline tracking-wider font-bold">WELCOME10</strong> at checkout for 10% off.
+                    You are subscribed for capsule drop previews and restock alerts.
                   </p>
                 </div>
               ) : (
@@ -186,10 +186,18 @@ export default function Footer() {
               </li>
               <li>
                 <Link
+                  href="/orders/track"
+                  className="text-paper/75 hover:text-paper hover:translate-x-0.5 inline-flex transition-all"
+                >
+                  Track Your Order
+                </Link>
+              </li>
+              <li>
+                <Link
                   href="/login"
                   className="text-paper/75 hover:text-paper hover:translate-x-0.5 inline-flex transition-all"
                 >
-                  Customer Account &amp; Order Status
+                  Saved Checkout Profile (Demo)
                 </Link>
               </li>
               <li>
@@ -213,12 +221,12 @@ export default function Footer() {
                   <span className="text-sky-400">●</span>
                   <span>Telegram Concierge:</span>
                   <a
-                    href="https://t.me/clothesconcierge"
+                    href="https://t.me/clothescambodia"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-ctrl-red underline hover:text-paper transition-colors"
                   >
-                    @clothesconcierge
+                    @clothescambodia
                   </a>
                 </div>
                 <a
