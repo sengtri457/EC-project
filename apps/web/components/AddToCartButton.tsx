@@ -32,27 +32,30 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
   const isOutOfStock = product.stock <= 0;
   const currentInCart = items.find((i) => i.productId === product.id)?.quantity || 0;
   const remainingStock = Math.max(0, product.stock - currentInCart);
+  const effectiveQty = Math.min(quantity, Math.max(1, remainingStock));
 
   const handleDecrement = () => {
-    setQuantity((prev) => Math.max(1, prev - 1));
+    setQuantity((prev) => Math.max(1, Math.min(prev, remainingStock) - 1));
   };
 
   const handleIncrement = () => {
-    setQuantity((prev) => Math.min(product.stock, prev + 1));
+    setQuantity((prev) => Math.min(Math.max(1, remainingStock), prev + 1));
   };
 
   const handleAddToCart = () => {
-    if (isOutOfStock || quantity < 1) return;
+    if (isOutOfStock || remainingStock <= 0 || effectiveQty < 1) return;
     addItem(
       {
         productId: product.id,
         title: product.title,
         price: product.price,
         thumbnail: product.thumbnail,
+        maxStock: product.stock,
       },
-      quantity,
+      effectiveQty,
       product.stock
     );
+    setQuantity(1);
   };
 
   return (
@@ -92,21 +95,21 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
           <button
             type="button"
             onClick={handleDecrement}
-            disabled={isOutOfStock || quantity <= 1}
+            disabled={isOutOfStock || effectiveQty <= 1}
             aria-label="Decrease quantity"
-            className="flex h-full w-12 items-center justify-center text-ink transition-colors hover:text-ctrl-red disabled:opacity-30 disabled:cursor-not-allowed font-mono text-base font-bold"
+            className="flex h-full w-12 items-center justify-center text-ink transition-colors hover:text-ctrl-red disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer font-mono text-base font-bold"
           >
             -
           </button>
           <span className="w-10 text-center font-mono text-sm font-bold text-ink">
-            {quantity}
+            {remainingStock <= 0 ? 0 : effectiveQty}
           </span>
           <button
             type="button"
             onClick={handleIncrement}
-            disabled={isOutOfStock || quantity >= remainingStock}
+            disabled={isOutOfStock || effectiveQty >= remainingStock}
             aria-label="Increase quantity"
-            className="flex h-full w-12 items-center justify-center text-ink transition-colors hover:text-ctrl-red disabled:opacity-30 disabled:cursor-not-allowed font-mono text-base font-bold"
+            className="flex h-full w-12 items-center justify-center text-ink transition-colors hover:text-ctrl-red disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer font-mono text-base font-bold"
           >
             +
           </button>
@@ -117,7 +120,7 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
           type="button"
           onClick={handleAddToCart}
           disabled={isOutOfStock || remainingStock <= 0}
-          className="type-label flex h-12 flex-1 items-center justify-center gap-2 bg-ink px-6 text-xs text-paper uppercase tracking-widest shadow-sm transition-all hover:bg-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red disabled:bg-ink/40 disabled:cursor-not-allowed active:scale-[0.99]"
+          className="type-label flex h-12 flex-1 items-center justify-center gap-2 bg-ink px-6 text-xs text-paper uppercase tracking-widest shadow-sm transition-all hover:bg-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red disabled:bg-ink/40 disabled:cursor-not-allowed cursor-pointer active:scale-[0.99]"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -136,13 +139,13 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
           <span>
             {isOutOfStock || remainingStock <= 0
               ? "Unavailable"
-              : `Add to Bag • $${(product.price * quantity).toFixed(2)}`}
+              : `Add to Bag • $${(product.price * effectiveQty).toFixed(2)}`}
           </span>
         </button>
       </div>
       {/* Sticky Mobile Purchase Bar (Appears when primary button scrolls out of view) */}
       {showStickyBar && (
-        <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-paper/95 backdrop-blur-md px-4 py-3 shadow-xl sm:hidden animate-in slide-in-from-bottom duration-200">
+        <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-paper/95 backdrop-blur-md px-4 py-3 shadow-xl sm:hidden animate-in slide-in-from-bottom duration-200">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="type-display text-xs text-ink truncate font-semibold">
@@ -156,11 +159,11 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
               type="button"
               onClick={handleAddToCart}
               disabled={isOutOfStock || remainingStock <= 0}
-              className="type-label h-11 px-5 bg-ink text-paper text-xs uppercase tracking-wider font-semibold shadow-sm hover:bg-ink-soft active:scale-95 transition-all flex items-center gap-1.5 shrink-0"
+              className="type-label h-11 px-5 bg-ink text-paper text-xs uppercase tracking-wider font-semibold shadow-sm hover:bg-ink-soft active:scale-95 transition-all flex items-center gap-1.5 shrink-0 cursor-pointer disabled:bg-ink/40 disabled:cursor-not-allowed"
             >
               <span>Add to Bag</span>
               <span>•</span>
-              <span>${(product.price * quantity).toFixed(2)}</span>
+              <span>${(product.price * effectiveQty).toFixed(2)}</span>
             </button>
           </div>
         </div>

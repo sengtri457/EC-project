@@ -89,8 +89,13 @@ export default function CheckoutPage() {
       if (field === "cityProvince") {
         if (value !== "Phnom Penh") {
           next.shippingMethod = "provincial";
-        } else if (prev.shippingMethod === "provincial") {
-          next.shippingMethod = "phnom_penh_express";
+        } else {
+          if (prev.shippingMethod === "provincial") {
+            next.shippingMethod = "phnom_penh_express";
+          }
+          if (!PHNOM_PENH_KHANS.includes(prev.khanDistrict || "")) {
+            next.khanDistrict = PHNOM_PENH_KHANS[0];
+          }
         }
       }
       return next;
@@ -188,6 +193,7 @@ export default function CheckoutPage() {
     const validation = validateCustomer(formData);
     if (!validation.isValid) {
       setErrors(validation.errors);
+      setSubmitError("Please fix the highlighted fields below before placing your order.");
       const firstErrorKey = Object.keys(validation.errors)[0];
       const elem = document.getElementById(`field-${firstErrorKey}`);
       if (elem) elem.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -848,7 +854,7 @@ export default function CheckoutPage() {
 
               {formData.paymentMethod === "card" && (
                 <div className="border border-border bg-canvas p-4 space-y-3">
-                  <div>
+                  <div id="field-cardNumber">
                     <label className="type-label block text-[11px] uppercase tracking-wider text-ink mb-1">
                       Card Number
                     </label>
@@ -858,12 +864,22 @@ export default function CheckoutPage() {
                       onChange={(e) =>
                         handleChange("cardNumber", e.target.value)
                       }
-                      placeholder="4242 •••• •••• 4242"
-                      className="w-full border border-border bg-paper px-3 py-2 text-xs text-ink font-mono focus:border-ink focus:outline-none"
+                      onBlur={() => handleBlur("cardNumber")}
+                      placeholder="4242 4242 4242 4242"
+                      className={`w-full border bg-paper px-3 py-2 text-xs text-ink font-mono focus:outline-none ${
+                        touched.cardNumber && errors.cardNumber
+                          ? "border-ctrl-red"
+                          : "border-border focus:border-ink"
+                      }`}
                     />
+                    {touched.cardNumber && errors.cardNumber && (
+                      <p className="mt-1 text-[11px] text-ctrl-red font-mono">
+                        {errors.cardNumber}
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
+                    <div id="field-cardExpiry">
                       <label className="type-label block text-[11px] uppercase tracking-wider text-ink mb-1">
                         Expiry (MM/YY)
                       </label>
@@ -873,11 +889,21 @@ export default function CheckoutPage() {
                         onChange={(e) =>
                           handleChange("cardExpiry", e.target.value)
                         }
+                        onBlur={() => handleBlur("cardExpiry")}
                         placeholder="12/28"
-                        className="w-full border border-border bg-paper px-3 py-2 text-xs text-ink font-mono focus:border-ink focus:outline-none"
+                        className={`w-full border bg-paper px-3 py-2 text-xs text-ink font-mono focus:outline-none ${
+                          touched.cardExpiry && errors.cardExpiry
+                            ? "border-ctrl-red"
+                            : "border-border focus:border-ink"
+                        }`}
                       />
+                      {touched.cardExpiry && errors.cardExpiry && (
+                        <p className="mt-1 text-[11px] text-ctrl-red font-mono">
+                          {errors.cardExpiry}
+                        </p>
+                      )}
                     </div>
-                    <div>
+                    <div id="field-cardCvc">
                       <label className="type-label block text-[11px] uppercase tracking-wider text-ink mb-1">
                         CVC
                       </label>
@@ -887,9 +913,19 @@ export default function CheckoutPage() {
                         onChange={(e) =>
                           handleChange("cardCvc", e.target.value)
                         }
+                        onBlur={() => handleBlur("cardCvc")}
                         placeholder="888"
-                        className="w-full border border-border bg-paper px-3 py-2 text-xs text-ink font-mono focus:border-ink focus:outline-none"
+                        className={`w-full border bg-paper px-3 py-2 text-xs text-ink font-mono focus:outline-none ${
+                          touched.cardCvc && errors.cardCvc
+                            ? "border-ctrl-red"
+                            : "border-border focus:border-ink"
+                        }`}
                       />
+                      {touched.cardCvc && errors.cardCvc && (
+                        <p className="mt-1 text-[11px] text-ctrl-red font-mono">
+                          {errors.cardCvc}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
