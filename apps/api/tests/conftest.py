@@ -2,10 +2,12 @@ import os
 import pytest
 from app import create_app
 from app.extensions import db as _db
+from app.routes import admin_auth
 
 
 @pytest.fixture()
 def app():
+    admin_auth._LOGIN_ATTEMPTS.clear()
     test_db_url = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
     application = create_app(
         {
@@ -13,6 +15,8 @@ def app():
             "SECRET_KEY": "test-secret",
             "SQLALCHEMY_DATABASE_URI": test_db_url,
             "KHQR_ALLOW_DEMO_CONFIRM": True,
+            "ALLOW_DEMO_CARD_PAYMENT": True,
+            "KHQR_EXPIRY_MINUTES": 30,
             "BAKONG_ACCOUNT_ID": "clothes_shop@aclb",
             "BAKONG_MERCHANT_NAME": "Clothes Shop",
             "BAKONG_MERCHANT_CITY": "Phnom Penh",
@@ -24,6 +28,7 @@ def app():
         yield application
         _db.session.remove()
         _db.drop_all()
+    admin_auth._LOGIN_ATTEMPTS.clear()
 
 
 @pytest.fixture()

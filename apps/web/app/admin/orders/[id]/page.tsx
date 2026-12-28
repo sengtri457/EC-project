@@ -16,6 +16,15 @@ const CANONICAL_STATUSES: { value: CanonicalOrderStatus; label: string }[] = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
+const ALLOWED_TRANSITIONS: Record<CanonicalOrderStatus, CanonicalOrderStatus[]> = {
+  pending_payment: ["paid", "cancelled"],
+  paid: ["processing", "shipped", "cancelled"],
+  processing: ["shipped", "delivered", "cancelled"],
+  shipped: ["delivered"],
+  delivered: [],
+  cancelled: [],
+};
+
 const STATUS_BADGE_CLASSES: Record<string, string> = {
   pending_payment: "border-terracotta/40 bg-terracotta/10 text-terracotta",
   paid: "border-sage/40 bg-sage/10 text-sage",
@@ -165,6 +174,16 @@ export default function AdminOrderDetailPage() {
     );
   }
 
+  const currentStatus = (order.status || "pending_payment") as CanonicalOrderStatus;
+  const allowedNext = ALLOWED_TRANSITIONS[currentStatus] || [];
+  const selectableStatuses = CANONICAL_STATUSES.filter(
+    (s) => s.value === currentStatus || allowedNext.includes(s.value)
+  );
+  const isTerminalStatus = allowedNext.length === 0;
+  const invoiceHref = order.receiptToken
+    ? `/invoice/${encodeURIComponent(order.id)}?token=${encodeURIComponent(order.receiptToken)}`
+    : `/invoice/${encodeURIComponent(order.id)}`;
+
   const totalUsd = Number(order.total || 0);
   const totalKhr = order.totalKhr ?? Math.round(totalUsd * KHR_RATE);
   const badgeClass =
@@ -220,12 +239,13 @@ export default function AdminOrderDetailPage() {
           <select
             id="admin-order-status-select"
             value={selectedStatus}
+            disabled={isTerminalStatus || updating}
             onChange={(e) =>
               setSelectedStatus(e.target.value as CanonicalOrderStatus)
             }
-            className="h-10 border border-border-strong bg-paper px-3 text-xs font-mono text-ink focus:border-ink focus:outline-none cursor-pointer"
+            className="h-10 border border-border-strong bg-paper px-3 text-xs font-mono text-ink focus:border-ink focus:outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {CANONICAL_STATUSES.map((s) => (
+            {selectableStatuses.map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
               </option>
@@ -234,10 +254,10 @@ export default function AdminOrderDetailPage() {
           <button
             type="button"
             onClick={handleUpdateStatus}
-            disabled={updating || selectedStatus === order.status}
-            className="type-label h-10 px-5 bg-ink text-paper text-xs tracking-wider hover:bg-terracotta transition-colors disabled:opacity-45 cursor-pointer whitespace-nowrap"
+            disabled={isTerminalStatus || updating || selectedStatus === order.status}
+            className="type-label h-10 px-5 bg-ink text-paper text-xs tracking-wider hover:bg-terracotta transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
           >
-            {updating ? "Updating..." : "Update Status"}
+            {updating ? "Updating..." : isTerminalStatus ? "Final State" : "Update Status"}
           </button>
         </div>
       </div>
@@ -456,7 +476,7 @@ export default function AdminOrderDetailPage() {
           </section>
 
           <Link
-            href={`/invoice/${encodeURIComponent(order.id)}`}
+            href={invoiceHref}
             target="_blank"
             rel="noopener noreferrer"
             className="type-label block w-full text-center px-5 py-3 border border-border-strong bg-paper text-xs tracking-wider text-ink hover:border-ink transition-colors"

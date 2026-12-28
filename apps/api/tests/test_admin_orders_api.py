@@ -1,3 +1,5 @@
+from app.extensions import db
+from app.models import Product
 from app.seed import seed_database
 
 
@@ -35,6 +37,7 @@ def test_admin_orders_list_detail_and_status_update(app, client, monkeypatch):
                 "email": "sophea@example.com",
                 "phone": "012111222",
                 "cityProvince": "Phnom Penh",
+                "khanDistrict": "Boeng Keng Kang (BKK)",
                 "streetAddress": "House #42, St 310",
                 "shippingMethod": "phnom_penh_express",
                 "paymentMethod": "khqr",
@@ -117,3 +120,126 @@ def test_admin_orders_list_detail_and_status_update(app, client, monkeypatch):
         json={"status": "shipped"},
     )
     assert missing_patch.status_code == 404
+
+
+def test_admin_order_status_state_machine_restocks_and_syncs_payment(
+    app, client, monkeypatch
+):
+    _seed_and_login(client, monkeypatch)
+    initial_stock = db.session.get(Product, 1).stock
+
+    khqr_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": {
+                "name": "Dara Kim",
+                "email": "dara@example.com",
+                "phone": "012222333",
+                "cityProvince": "Phnom Penh",
+                "khanDistrict": "Daun Penh",
+                "streetAddress": "House #10, St 19",
+                "shippingMethod": "phnom_penh_express",
+                "paymentMethod": "khqr",
+            },
+            "items": [{"productId": 1, "quantity": 2}],
+        },
+    )
+    assert khqr_resp.status_code == 201
+    order_code = khqr_resp.get_json()["order"]["id"]
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == initial_stock - 2
+
+    cancel_resp = client.patch(
+        f"/api/admin/orders/{order_code}/status",
+        json={"status": "cancelled"},
+    )
+    assert cancel_resp.status_code == 200
+    cancelled_order = cancel_resp.get_json()["order"]
+    assert cancelled_order["status"] == "cancelled"
+    assert cancelled_order["paymentStatus"] == "failed"
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == initial_stock
+
+    repeat_cancel = client.patch(
+        f"/api/admin/orders/{order_code}/status",
+        json={"status": "cancelled"},
+    )
+    assert repeat_cancel.status_code == 409
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == initial_stock
+
+    invalid_resp = client.patch(
+        f"/api/admin/orders/{order_code}/status",
+        json={"status": "delivered"},
+    )
+    assert invalid_resp.status_code == 409
+
+    paid_order_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": {
+                "name": "Nary Sok",
+                "email": "nary@example.com",
+                "phone": "098111222",
+                "cityProvince": "Phnom Penh",
+                "khanDistrict": "Tuol Kouk",
+                "streetAddress": "House #22, St 315",
+                "shippingMethod": "phnom_penh_standard",
+                "paymentMethod": "khqr",
+            },
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert paid_order_resp.status_code == 201
+    paid_code = paid_order_resp.get_json()["order"]["id"]
+    mark_paid = client.patch(
+        f"/api/admin/orders/{paid_code}/status",
+        json={"status": "paid"},
+    )
+    assert mark_paid.status_code == 200
+    paid_order = mark_paid.get_json()["order"]
+    assert paid_order["status"] == "paid"
+    assert paid_order["paymentStatus"] == "paid"
+    assert paid_order["paidAt"] is not None
+
+    for next_status in ("processing", "shipped", "delivered"):
+        step = client.patch(
+            f"/api/admin/orders/{paid_code}/status",
+            json={"status": next_status},
+        )
+        assert step.status_code == 200
+
+    backwards = client.patch(
+        f"/api/admin/orders/{paid_code}/status",
+        json={"status": "pending_payment"},
+    )
+    assert backwards.status_code == 409
+
+    cod_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": {
+                "name": "Bora Meas",
+                "email": "bora@example.com",
+                "phone": "012444555",
+                "cityProvince": "Siem Reap",
+                "streetAddress": "Road 6",
+                "shippingMethod": "provincial",
+                "paymentMethod": "cod",
+            },
+            "items": [{"productId": 3, "quantity": 1}],
+        },
+    )
+    assert cod_resp.status_code == 201
+    cod_code = cod_resp.get_json()["order"]["id"]
+    assert cod_resp.get_json()["order"]["paymentStatus"] == "pending"
+
+    cod_delivered = client.patch(
+        f"/api/admin/orders/{cod_code}/status",
+        json={"status": "delivered"},
+    )
+    assert cod_delivered.status_code == 200
+    delivered_order = cod_delivered.get_json()["order"]
+    assert delivered_order["status"] == "delivered"
+    assert delivered_order["paymentStatus"] == "paid"
+    assert delivered_order["paidAt"] is not None

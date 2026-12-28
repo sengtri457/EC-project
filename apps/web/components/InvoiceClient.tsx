@@ -14,15 +14,45 @@ interface InvoiceClientProps {
   orderId: string;
   initialOrder: Order | null;
   initialKhqr?: KhqrPayload | null;
+  receiptToken?: string;
+  accessDenied?: boolean;
 }
 
 export default function InvoiceClient({
   orderId,
   initialOrder,
   initialKhqr = null,
+  receiptToken,
+  accessDenied = false,
 }: InvoiceClientProps) {
   const [order, setOrder] = useState<Order | null>(initialOrder);
   const { removeSelectedItems } = useCart();
+
+  if (accessDenied) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center">
+        <div className="border border-border bg-paper p-10 shadow-sm">
+          <span className="type-label text-xs uppercase tracking-widest text-ctrl-red">
+            Access Restricted
+          </span>
+          <h1 className="type-display mt-3 text-2xl font-bold tracking-tight text-ink">
+            Valid Receipt Link Required
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-ink-soft font-mono max-w-sm mx-auto">
+            This invoice is protected. Open the full confirmation link provided at checkout or sign in as an administrator.
+          </p>
+          <div className="mt-6 flex items-center justify-center gap-4">
+            <Link
+              href="/catalog"
+              className="type-label inline-flex items-center gap-2 bg-ink px-6 py-3 text-xs uppercase tracking-widest text-paper hover:bg-ink-soft transition-colors"
+            >
+              <span>Return to Catalog</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!order) {
     return (
@@ -94,8 +124,14 @@ export default function InvoiceClient({
             color: "bg-forest/10 text-forest border-forest/30",
           };
 
+  const isCancelled = order.status === "cancelled";
+  const isExpired = order.paymentStatus === "expired";
   const showPendingKhqr =
-    paymentMethod === "khqr" && !isPaid && initialKhqr !== null;
+    paymentMethod === "khqr" &&
+    !isPaid &&
+    !isCancelled &&
+    !isExpired &&
+    initialKhqr !== null;
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
@@ -108,6 +144,7 @@ export default function InvoiceClient({
           <KhqrPaymentPanel
             order={order}
             khqr={initialKhqr}
+            receiptToken={receiptToken}
             onPaymentConfirmed={(updated) => {
               setOrder(updated);
               removeSelectedItems();

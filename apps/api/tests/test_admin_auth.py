@@ -1,5 +1,8 @@
+import pytest
+from app import create_app
 from app.extensions import db
 from app.models import AdminUser
+from app.routes import admin_auth
 from app.seed import seed_database
 
 
@@ -91,3 +94,49 @@ def test_admin_required_rejects_deleted_admin_session(app, client, monkeypatch):
     stale_me = client.get("/api/admin/me")
     assert stale_me.status_code == 401
     assert stale_me.get_json() == {"error": "Authentication required"}
+
+
+def test_create_app_rejects_default_secret_in_production(monkeypatch):
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("SECRET_KEY", "dev-secret-change-me")
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        create_app()
+
+
+def test_admin_login_rate_limits_repeated_failures(app, client, monkeypatch):
+    admin_auth._LOGIN_ATTEMPTS.clear()
+    _seed(monkeypatch)
+    for _ in range(5):
+        resp = client.post(
+            "/api/admin/login",
+            json={"email": "admin@clothes-shop.com", "password": "wrong"},
+        )
+        assert resp.status_code == 401
+
+    limited = client.post(
+        "/api/admin/login",
+        json={"email": "admin@clothes-shop.com", "password": "wrong"},
+    )
+    assert limited.status_code == 429
+    admin_auth._LOGIN_ATTEMPTS.clear()
+
+
+def test_admin_mutation_rejects_cross_origin_header(app, client, monkeypatch):
+    _seed(monkeypatch)
+    login = client.post(
+        "/api/admin/login",
+        json={"email": "admin@clothes-shop.com", "password": "AdminPass123!"},
+    )
+    assert login.status_code == 200
+
+    bad_origin = client.post(
+        "/api/admin/logout",
+        headers={"Origin": "https://evil.example"},
+    )
+    assert bad_origin.status_code == 403
+
+    good_origin = client.post(
+        "/api/admin/logout",
+        headers={"Origin": "http://localhost:3000"},
+    )
+    assert good_origin.status_code == 200

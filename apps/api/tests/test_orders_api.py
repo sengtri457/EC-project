@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from app.extensions import db
 from app.models import Customer, Order, OrderItem, Payment, Product
@@ -203,9 +204,11 @@ def test_confirm_demo_and_verify_khqr_endpoints(app, client, monkeypatch):
         json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1}]},
     )
     assert created.status_code == 201
-    order_code = created.get_json()["order"]["id"]
+    created_body = created.get_json()
+    order_code = created_body["order"]["id"]
+    token = created_body["receiptToken"]
 
-    lookup = client.get(f"/api/orders/{order_code}")
+    lookup = client.get(f"/api/orders/{order_code}?token={token}")
     assert lookup.status_code == 200
     lookup_body = lookup.get_json()
     assert lookup_body["order"]["id"] == order_code
@@ -213,14 +216,14 @@ def test_confirm_demo_and_verify_khqr_endpoints(app, client, monkeypatch):
 
     assert client.get("/api/orders/ORD-MISSING-000").status_code == 404
 
-    unconfigured = client.post(f"/api/orders/{order_code}/khqr/verify")
+    unconfigured = client.post(f"/api/orders/{order_code}/khqr/verify?token={token}")
     assert unconfigured.status_code == 200
     unconf_body = unconfigured.get_json()
     assert unconf_body["verification"]["configured"] is False
     assert unconf_body["paid"] is False
     assert unconf_body["order"]["status"] == "pending_payment"
 
-    confirmed = client.post(f"/api/orders/{order_code}/khqr/confirm-demo")
+    confirmed = client.post(f"/api/orders/{order_code}/khqr/confirm-demo?token={token}")
     assert confirmed.status_code == 200
     conf_body = confirmed.get_json()
     assert conf_body["confirmed"] is True
@@ -230,12 +233,12 @@ def test_confirm_demo_and_verify_khqr_endpoints(app, client, monkeypatch):
     assert first_paid_at is not None
     assert conf_body["order"]["payment"]["externalRef"] == f"DEMO-{order_code}"
 
-    second_confirm = client.post(f"/api/orders/{order_code}/khqr/confirm-demo")
+    second_confirm = client.post(f"/api/orders/{order_code}/khqr/confirm-demo?token={token}")
     assert second_confirm.status_code == 200
     assert second_confirm.get_json()["order"]["paidAt"] == first_paid_at
 
     app.config["KHQR_ALLOW_DEMO_CONFIRM"] = False
-    forbidden = client.post(f"/api/orders/{order_code}/khqr/confirm-demo")
+    forbidden = client.post(f"/api/orders/{order_code}/khqr/confirm-demo?token={token}")
     assert forbidden.status_code == 403
 
     app.config["KHQR_ALLOW_DEMO_CONFIRM"] = True
@@ -244,7 +247,9 @@ def test_confirm_demo_and_verify_khqr_endpoints(app, client, monkeypatch):
         "/api/orders",
         json={"customer": _base_customer(), "items": [{"productId": 3, "quantity": 1}]},
     )
-    second_code = second_order.get_json()["order"]["id"]
+    second_body = second_order.get_json()
+    second_code = second_body["order"]["id"]
+    second_token = second_body["receiptToken"]
 
     monkeypatch.setattr(
         orders_route,
@@ -255,7 +260,7 @@ def test_confirm_demo_and_verify_khqr_endpoints(app, client, monkeypatch):
             "status": "PAID",
         },
     )
-    verified = client.post(f"/api/orders/{second_code}/khqr/verify")
+    verified = client.post(f"/api/orders/{second_code}/khqr/verify?token={second_token}")
     assert verified.status_code == 200
     ver_body = verified.get_json()
     assert ver_body["paid"] is True
@@ -282,6 +287,203 @@ def test_create_cod_order_sets_processing_and_pending_payment(app, client, monke
     assert order["status"] == "processing"
     assert order["paymentStatus"] == "pending"
     assert order["customer"]["paymentMethod"] == "cod"
+    cod_token = body["receiptToken"]
 
-    assert client.post(f"/api/orders/{order['id']}/khqr/confirm-demo").status_code == 400
-    assert client.post(f"/api/orders/{order['id']}/khqr/verify").status_code == 400
+    assert client.post(f"/api/orders/{order['id']}/khqr/confirm-demo?token={cod_token}").status_code == 400
+    assert client.post(f"/api/orders/{order['id']}/khqr/verify?token={cod_token}").status_code == 400
+
+
+def test_khqr_verify_and_demo_confirm_rejected_for_cancelled_order(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    created = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    created_body = created.get_json()
+    order_code = created_body["order"]["id"]
+    token = created_body["receiptToken"]
+
+    order = db.session.query(Order).filter_by(order_code=order_code).one()
+    order.status = "cancelled"
+    db.session.commit()
+
+    demo_resp = client.post(f"/api/orders/{order_code}/khqr/confirm-demo?token={token}")
+    assert demo_resp.status_code == 409
+
+    verify_resp = client.post(f"/api/orders/{order_code}/khqr/verify?token={token}")
+    assert verify_resp.status_code == 409
+
+
+def test_card_payment_rejected_when_demo_card_disabled(app, client, monkeypatch):
+    _seed(monkeypatch)
+    app.config["ALLOW_DEMO_CARD_PAYMENT"] = False
+
+    resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(paymentMethod="card"),
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert resp.status_code == 400
+    assert resp.get_json()["field"] == "paymentMethod"
+
+
+def test_get_order_requires_receipt_token_or_admin_session(app, client, monkeypatch):
+    _seed(monkeypatch)
+    created = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    body = created.get_json()
+    order_code = body["order"]["id"]
+    receipt_token = body["receiptToken"]
+    assert len(receipt_token) >= 24
+
+    assert client.get(f"/api/orders/{order_code}").status_code == 403
+    assert client.get(f"/api/orders/{order_code}?token=wrong").status_code == 403
+    assert client.post(f"/api/orders/{order_code}/khqr/verify").status_code == 403
+    assert client.post(f"/api/orders/{order_code}/khqr/confirm-demo").status_code == 403
+
+    ok_resp = client.get(f"/api/orders/{order_code}?token={receipt_token}")
+    assert ok_resp.status_code == 200
+    assert ok_resp.get_json()["order"]["id"] == order_code
+
+    verify_ok = client.post(f"/api/orders/{order_code}/khqr/verify?token={receipt_token}")
+    assert verify_ok.status_code == 200
+
+    confirm_ok = client.post(f"/api/orders/{order_code}/khqr/confirm-demo?token={receipt_token}")
+    assert confirm_ok.status_code == 200
+
+    admin_login = client.post(
+        "/api/admin/login",
+        json={"email": "admin@clothes-shop.com", "password": "TestPass123!"},
+    )
+    assert admin_login.status_code == 200
+    assert client.get(f"/api/orders/{order_code}").status_code == 200
+
+
+def test_expire_stale_khqr_orders_cancels_and_restocks(app, client, monkeypatch):
+    from app.services.orders import expire_stale_khqr_orders
+
+    _seed(monkeypatch)
+    initial_stock = db.session.get(Product, 1).stock
+
+    created = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 2}]},
+    )
+    assert created.status_code == 201
+    body = created.get_json()
+    order_code = body["order"]["id"]
+    receipt_token = body["receiptToken"]
+
+    order = db.session.query(Order).filter_by(order_code=order_code).one()
+    payment = order.latest_payment
+    assert payment.expires_at is not None
+    payment.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.session.commit()
+
+    expired_count = expire_stale_khqr_orders()
+    assert expired_count == 1
+    db.session.expire_all()
+
+    refreshed = db.session.query(Order).filter_by(order_code=order_code).one()
+    assert refreshed.status == "cancelled"
+    assert refreshed.latest_payment.status == "expired"
+    assert db.session.get(Product, 1).stock == initial_stock
+
+    verify_expired = client.post(
+        f"/api/orders/{order_code}/khqr/verify?token={receipt_token}"
+    )
+    assert verify_expired.status_code == 409
+
+    # Also test lazy expiry directly inside verify_order_khqr.
+    second = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(), "items": [{"productId": 3, "quantity": 1}]},
+    )
+    second_body = second.get_json()
+    second_code = second_body["order"]["id"]
+    second_token = second_body["receiptToken"]
+    second_order = db.session.query(Order).filter_by(order_code=second_code).one()
+    second_order.latest_payment.expires_at = datetime.now(timezone.utc) - timedelta(minutes=2)
+    db.session.commit()
+
+    lazy_verify = client.post(
+        f"/api/orders/{second_code}/khqr/verify?token={second_token}"
+    )
+    assert lazy_verify.status_code == 409
+    db.session.expire_all()
+    assert db.session.query(Order).filter_by(order_code=second_code).one().status == "cancelled"
+
+
+def test_order_validation_rejects_empty_street_phone_bounds_and_missing_khan(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+
+    empty_street = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(streetAddress="", address=""),
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert empty_street.status_code == 400
+    assert empty_street.get_json()["field"] == "streetAddress"
+
+    missing_khan = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(cityProvince="Phnom Penh", khanDistrict=""),
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert missing_khan.status_code == 400
+    assert missing_khan.get_json()["field"] == "khanDistrict"
+
+    long_phone = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(phone="0123456789012345"),
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert long_phone.status_code == 400
+    assert long_phone.get_json()["field"] == "phone"
+
+
+def test_guest_checkout_does_not_overwrite_existing_customer_profile(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    first = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(name="Sophea Chan", phone="012345678"),
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert first.status_code == 201
+
+    second = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(name="Other Name", phone="099999999"),
+            "items": [{"productId": 3, "quantity": 1}],
+        },
+    )
+    assert second.status_code == 201
+
+    customer = db.session.query(Customer).filter_by(email="sophea@example.com").one()
+    assert customer.full_name == "Sophea Chan"
+    assert customer.phone == "012345678"
+
+    orders = db.session.query(Order).order_by(Order.id.asc()).all()
+    assert orders[1].recipient_name == "Other Name"
+    assert orders[1].recipient_phone == "099999999"

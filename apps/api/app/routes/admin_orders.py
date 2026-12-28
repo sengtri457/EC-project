@@ -3,17 +3,15 @@ from sqlalchemy import or_
 from app.extensions import db
 from app.models import Order
 from app.routes.admin_auth import admin_required
+from app.services.orders import (
+    OrderValidationError,
+    VALID_ORDER_STATUSES,
+    update_order_status,
+)
 
 admin_orders_bp = Blueprint("admin_orders", __name__, url_prefix="/api/admin")
 
-VALID_ADMIN_ORDER_STATUSES = (
-    "pending_payment",
-    "paid",
-    "processing",
-    "shipped",
-    "delivered",
-    "cancelled",
-)
+VALID_ADMIN_ORDER_STATUSES = VALID_ORDER_STATUSES
 
 
 @admin_orders_bp.get("/orders")
@@ -50,13 +48,16 @@ def get_admin_order(order_code: str):
     order = db.session.query(Order).filter_by(order_code=order_code).first()
     if order is None:
         return jsonify({"error": "Order not found"}), 404
-    return jsonify({"order": order.to_dict()}), 200
+    return jsonify({"order": order.to_dict(include_receipt_token=True)}), 200
 
 
 @admin_orders_bp.patch("/orders/<string:order_code>/status")
 @admin_required
 def update_admin_order_status(order_code: str):
-    order = db.session.query(Order).filter_by(order_code=order_code).first()
+    query = db.session.query(Order).filter_by(order_code=order_code)
+    if db.engine.dialect.name == "postgresql":
+        query = query.with_for_update()
+    order = query.first()
     if order is None:
         return jsonify({"error": "Order not found"}), 404
 
@@ -64,20 +65,10 @@ def update_admin_order_status(order_code: str):
     if not isinstance(payload, dict):
         return jsonify({"error": "Request body must be a JSON object."}), 400
 
-    new_status = str(payload.get("status") or "").strip().lower()
-    if new_status not in VALID_ADMIN_ORDER_STATUSES:
-        return (
-            jsonify(
-                {
-                    "error": (
-                        "Invalid status. Allowed values: "
-                        + ", ".join(VALID_ADMIN_ORDER_STATUSES)
-                    )
-                }
-            ),
-            400,
-        )
+    try:
+        updated = update_order_status(order, str(payload.get("status") or ""))
+    except OrderValidationError as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message}), exc.status_code
 
-    order.status = new_status
-    db.session.commit()
-    return jsonify({"order": order.to_dict()}), 200
+    return jsonify({"order": updated.to_dict(include_receipt_token=True)}), 200

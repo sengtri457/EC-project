@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timezone
 from app.extensions import db
 
@@ -20,6 +21,13 @@ class Order(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     order_code = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    receipt_token = db.Column(
+        db.String(64),
+        unique=True,
+        nullable=False,
+        index=True,
+        default=lambda: secrets.token_urlsafe(24),
+    )
     tracking_number = db.Column(db.String(64), nullable=False)
     customer_id = db.Column(
         db.Integer,
@@ -77,9 +85,9 @@ class Order(db.Model):
     def latest_payment(self):
         return self.payments[-1] if self.payments else None
 
-    def to_dict(self) -> dict:
+    def to_dict(self, *, include_receipt_token: bool = False) -> dict:
         payment = self.latest_payment
-        return {
+        data = {
             "id": self.order_code,
             "dbId": self.id,
             "customerId": self.customer_id,
@@ -116,6 +124,9 @@ class Order(db.Model):
             },
             "items": [item.to_dict() for item in self.items],
         }
+        if include_receipt_token:
+            data["receiptToken"] = self.receipt_token
+        return data
 
 
 class OrderItem(db.Model):

@@ -109,12 +109,14 @@ export type PaymentRecord = {
   currency: "USD" | "KHR";
   khqrMd5?: string | null;
   externalRef?: string | null;
+  expiresAt?: string | null;
   paidAt?: string | null;
   createdAt?: string | null;
 };
 
 export type Order = {
   id: string;
+  receiptToken?: string;
   dbId?: number;
   customerId?: number;
   createdAt: string;
@@ -155,6 +157,7 @@ export type KhqrVerification = {
 
 export type CapsuleMeta = {
   id: string;
+  receiptToken?: string;
   dbId?: number;
   slug: string;
   name: string;
@@ -200,6 +203,7 @@ export type CreateOrderPayload = {
 
 export type CreateOrderResponse = {
   order: Order;
+  receiptToken?: string;
   khqr?: KhqrPayload;
 };
 

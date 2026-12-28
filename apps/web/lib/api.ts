@@ -138,17 +138,36 @@ export async function serverGetCapsules(): Promise<CapsuleGroup[]> {
   }));
 }
 
+export type ServerOrderLookupResult =
+  | { status: "ok"; data: CreateOrderResponse }
+  | { status: "not_found" | "forbidden" };
+
+function buildReceiptTokenQuery(token?: string): string {
+  if (!token || !token.trim()) return "";
+  return `?token=${encodeURIComponent(token.trim())}`;
+}
+
 export async function serverGetOrderByCode(
-  orderCode: string
-): Promise<CreateOrderResponse | null> {
+  orderCode: string,
+  token?: string,
+  cookieHeader?: string
+): Promise<ServerOrderLookupResult> {
+  const headers = new Headers();
+  if (cookieHeader) {
+    headers.set("Cookie", cookieHeader);
+  }
   const response = await fetch(
-    `${getServerApiBase()}/api/orders/${encodeURIComponent(orderCode)}`,
-    { cache: "no-store" }
+    `${getServerApiBase()}/api/orders/${encodeURIComponent(orderCode)}${buildReceiptTokenQuery(token)}`,
+    { cache: "no-store", headers }
   );
   if (response.status === 404) {
-    return null;
+    return { status: "not_found" };
   }
-  return parseApiResponse<CreateOrderResponse>(response);
+  if (response.status === 403 || response.status === 401) {
+    return { status: "forbidden" };
+  }
+  const data = await parseApiResponse<CreateOrderResponse>(response);
+  return { status: "ok", data };
 }
 
 export async function createOrder(
@@ -161,27 +180,30 @@ export async function createOrder(
 }
 
 export async function getOrderByCode(
-  orderCode: string
+  orderCode: string,
+  token?: string
 ): Promise<CreateOrderResponse> {
   return clientFetch<CreateOrderResponse>(
-    `/api/orders/${encodeURIComponent(orderCode)}`
+    `/api/orders/${encodeURIComponent(orderCode)}${buildReceiptTokenQuery(token)}`
   );
 }
 
 export async function verifyKhqr(
-  orderCode: string
+  orderCode: string,
+  token?: string
 ): Promise<KhqrVerifyResponse> {
   return clientFetch<KhqrVerifyResponse>(
-    `/api/orders/${encodeURIComponent(orderCode)}/khqr/verify`,
+    `/api/orders/${encodeURIComponent(orderCode)}/khqr/verify${buildReceiptTokenQuery(token)}`,
     { method: "POST" }
   );
 }
 
 export async function confirmDemoKhqr(
-  orderCode: string
+  orderCode: string,
+  token?: string
 ): Promise<{ confirmed: boolean; order: Order }> {
   return clientFetch<{ confirmed: boolean; order: Order }>(
-    `/api/orders/${encodeURIComponent(orderCode)}/khqr/confirm-demo`,
+    `/api/orders/${encodeURIComponent(orderCode)}/khqr/confirm-demo${buildReceiptTokenQuery(token)}`,
     { method: "POST" }
   );
 }
