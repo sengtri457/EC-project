@@ -148,6 +148,7 @@ def test_admin_delete_product_preserves_order_item_history(app, client, monkeypa
                 "email": "dara@example.com",
                 "phone": "012999888",
                 "cityProvince": "Phnom Penh",
+                "khanDistrict": "Boeng Keng Kang (BKK)",
                 "streetAddress": "St 51",
                 "shippingMethod": "phnom_penh_express",
                 "paymentMethod": "cod",

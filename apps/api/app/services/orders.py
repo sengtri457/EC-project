@@ -2,6 +2,7 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import Customer, Order, OrderItem, Payment, Product
 from app.services.khqr import generate_khqr
@@ -129,9 +130,14 @@ class OrderValidationError(Exception):
         self.field = field
 
 
-def _generate_order_code() -> str:
+def _generate_unique_order_code() -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
-    return f"ORD-{stamp}-{secrets.token_hex(3).upper()}"
+    for _ in range(5):
+        candidate = f"ORD-{stamp}-{secrets.token_hex(4).upper()}"
+        exists = db.session.query(Order.id).filter_by(order_code=candidate).first()
+        if exists is None:
+            return candidate
+    raise OrderValidationError("Could not allocate order reference.", status_code=500)
 
 
 def _generate_tracking_number() -> str:
@@ -152,8 +158,10 @@ def _validate_customer_payload(raw_customer: dict | None) -> dict:
 
     phone = str(raw_customer.get("phone") or "").strip()
     phone_digits = re.sub(r"\D", "", phone)
-    if len(phone_digits) < 8:
-        raise OrderValidationError("A valid phone number is required.", field="phone")
+    if not (8 <= len(phone_digits) <= 12):
+        raise OrderValidationError(
+            "A valid phone number (8 to 12 digits) is required.", field="phone"
+        )
 
     telegram = str(raw_customer.get("telegram") or "").strip() or None
     city_province = str(raw_customer.get("cityProvince") or "Phnom Penh").strip() or "Phnom Penh"
@@ -163,13 +171,26 @@ def _validate_customer_payload(raw_customer: dict | None) -> dict:
     landmark = str(raw_customer.get("landmark") or "").strip() or None
     order_notes = str(raw_customer.get("orderNotes") or "").strip() or None
 
-    raw_address = str(raw_customer.get("address") or "").strip()
-    if not raw_address:
+    explicit_address = str(raw_customer.get("address") or "").strip()
+    # Validate street/address before appending city and country fallback parts.
+    effective_street = street_address or explicit_address
+    if len(effective_street) < 3:
+        raise OrderValidationError(
+            "Street and house address must be at least 3 characters.",
+            field="streetAddress",
+        )
+
+    if city_province == "Phnom Penh" and (not khan_district or len(khan_district) < 2):
+        raise OrderValidationError(
+            "Please select your Khan / District in Phnom Penh.",
+            field="khanDistrict",
+        )
+
+    if explicit_address:
+        raw_address = explicit_address
+    else:
         parts = [street_address, sangkat_commune, khan_district, city_province, "Cambodia"]
         raw_address = ", ".join(part for part in parts if part)
-
-    if len(raw_address) < 3 and len(street_address) < 3:
-        raise OrderValidationError("Shipping address is required.", field="address")
 
     shipping_method = str(raw_customer.get("shippingMethod") or "phnom_penh_express").strip().lower()
     if shipping_method not in VALID_SHIPPING_METHODS:
@@ -221,22 +242,32 @@ def _validate_items_payload(raw_items: list | None) -> dict[int, int]:
 
 def _upsert_customer(customer_data: dict) -> Customer:
     customer = db.session.query(Customer).filter_by(email=customer_data["email"]).first()
-    if customer is None:
-        customer = Customer(
-            full_name=customer_data["name"],
-            email=customer_data["email"],
-            phone=customer_data["phone"],
-            telegram=customer_data["telegram"],
-        )
-        db.session.add(customer)
-        db.session.flush()
-    else:
-        customer.full_name = customer_data["name"]
-        customer.phone = customer_data["phone"]
-        if customer_data["telegram"] is not None:
+    if customer is not None:
+        # Preserve existing customer identity for unauthenticated guest checkouts;
+        # per-order recipient_* columns store the delivery snapshot.
+        if customer.telegram is None and customer_data["telegram"] is not None:
             customer.telegram = customer_data["telegram"]
-        db.session.flush()
-    return customer
+            db.session.flush()
+        return customer
+
+    try:
+        with db.session.begin_nested():
+            customer = Customer(
+                full_name=customer_data["name"],
+                email=customer_data["email"],
+                phone=customer_data["phone"],
+                telegram=customer_data["telegram"],
+            )
+            db.session.add(customer)
+            db.session.flush()
+        return customer
+    except IntegrityError:
+        existing = (
+            db.session.query(Customer).filter_by(email=customer_data["email"]).first()
+        )
+        if existing is None:
+            raise
+        return existing
 
 
 def build_khqr_payload_for_order(order: Order, config: dict) -> dict | None:
@@ -348,7 +379,7 @@ def create_order(payload: dict, config: dict) -> dict:
     )
     customer = _upsert_customer(customer_data)
 
-    order_code = _generate_order_code()
+    order_code = _generate_unique_order_code()
     payment_method = customer_data["payment_method"]
     now = datetime.now(timezone.utc)
 

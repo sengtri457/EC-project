@@ -420,3 +420,70 @@ def test_expire_stale_khqr_orders_cancels_and_restocks(app, client, monkeypatch)
     assert lazy_verify.status_code == 409
     db.session.expire_all()
     assert db.session.query(Order).filter_by(order_code=second_code).one().status == "cancelled"
+
+
+def test_order_validation_rejects_empty_street_phone_bounds_and_missing_khan(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+
+    empty_street = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(streetAddress="", address=""),
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert empty_street.status_code == 400
+    assert empty_street.get_json()["field"] == "streetAddress"
+
+    missing_khan = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(cityProvince="Phnom Penh", khanDistrict=""),
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert missing_khan.status_code == 400
+    assert missing_khan.get_json()["field"] == "khanDistrict"
+
+    long_phone = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(phone="0123456789012345"),
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert long_phone.status_code == 400
+    assert long_phone.get_json()["field"] == "phone"
+
+
+def test_guest_checkout_does_not_overwrite_existing_customer_profile(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    first = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(name="Sophea Chan", phone="012345678"),
+            "items": [{"productId": 1, "quantity": 1}],
+        },
+    )
+    assert first.status_code == 201
+
+    second = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(name="Other Name", phone="099999999"),
+            "items": [{"productId": 3, "quantity": 1}],
+        },
+    )
+    assert second.status_code == 201
+
+    customer = db.session.query(Customer).filter_by(email="sophea@example.com").one()
+    assert customer.full_name == "Sophea Chan"
+    assert customer.phone == "012345678"
+
+    orders = db.session.query(Order).order_by(Order.id.asc()).all()
+    assert orders[1].recipient_name == "Other Name"
+    assert orders[1].recipient_phone == "099999999"
