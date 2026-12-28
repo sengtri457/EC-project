@@ -58,6 +58,18 @@ export default function AdminProductForm({
   const [sizesInput, setSizesInput] = useState(
     (initialProduct?.sizes || []).join(", ")
   );
+  const [sizeStockInputs, setSizeStockInputs] = useState<Record<string, string>>(
+    () => {
+      const next: Record<string, string> = {};
+      if (initialProduct?.sizeStock) {
+        for (const [label, qty] of Object.entries(initialProduct.sizeStock)) {
+          next[label] = String(qty);
+        }
+      }
+      return next;
+    }
+  );
+  const [sizeStockDirty, setSizeStockDirty] = useState(false);
 
   const [previewFailedUrl, setPreviewFailedUrl] = useState<string | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -118,12 +130,35 @@ export default function AdminProductForm({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const uniqueSizes = Array.from(new Set(sizes));
+    let sizeStockPayload: Record<string, number> | undefined;
+    if (
+      uniqueSizes.length > 0 &&
+      sizeStockDirty &&
+      Object.keys(sizeStockInputs).length > 0
+    ) {
+      sizeStockPayload = {};
+      for (const label of uniqueSizes) {
+        const rawVal = sizeStockInputs[label];
+        const parsed =
+          rawVal !== undefined && rawVal.trim() !== ""
+            ? Number.parseInt(rawVal, 10)
+            : 0;
+        sizeStockPayload[label] =
+          Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+      }
+    }
+
+    const effectiveStock = sizeStockPayload
+      ? Object.values(sizeStockPayload).reduce((sum, n) => sum + n, 0)
+      : Number.parseInt(stock, 10);
+
     const payload = {
       name: name.trim(),
       title: name.trim(),
       description: description.trim(),
       price: Number(Number(price).toFixed(2)),
-      stock: Number.parseInt(stock, 10),
+      stock: effectiveStock,
       image_url: trimmedImageUrl,
       status,
       audience,
@@ -131,7 +166,8 @@ export default function AdminProductForm({
       subcategory: subcategory.trim() || undefined,
       capsuleId: capsuleId.trim() || null,
       fabric: fabric.trim() || undefined,
-      sizes,
+      sizes: uniqueSizes,
+      ...(sizeStockPayload ? { sizeStock: sizeStockPayload } : {}),
     };
 
     setSubmitting(true);
@@ -427,6 +463,58 @@ export default function AdminProductForm({
                   className="w-full h-10 border border-border-strong bg-canvas px-3 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
                 />
               </div>
+
+              {(() => {
+                const parsedLabels = Array.from(
+                  new Set(
+                    sizesInput
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  )
+                );
+                if (parsedLabels.length === 0) return null;
+                return (
+                  <div className="sm:col-span-2 space-y-2 border-t border-border pt-3">
+                    <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
+                      Stock Per Size (updates total stock when edited)
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {parsedLabels.map((label) => (
+                        <div key={label}>
+                          <label
+                            htmlFor={`size-stock-${label}`}
+                            className="block text-[10px] font-mono uppercase text-ink-soft mb-1"
+                          >
+                            {label}
+                          </label>
+                          <input
+                            id={`size-stock-${label}`}
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={sizeStockInputs[label] ?? "0"}
+                            onChange={(e) => {
+                              const nextMap = {
+                                ...sizeStockInputs,
+                                [label]: e.target.value,
+                              };
+                              setSizeStockInputs(nextMap);
+                              setSizeStockDirty(true);
+                              const total = parsedLabels.reduce((sum, key) => {
+                                const val = Number.parseInt(nextMap[key] ?? "0", 10);
+                                return sum + (Number.isFinite(val) && val >= 0 ? val : 0);
+                              }, 0);
+                              setStock(String(total));
+                            }}
+                            className="w-full h-9 border border-border-strong bg-canvas px-2.5 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </details>
         </div>

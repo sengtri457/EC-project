@@ -371,7 +371,12 @@ export default function InvoiceClient({
                       CLO-{item.productId.toString().padStart(4, "0")}
                     </td>
                     <td className="py-3 px-4 font-medium text-ink">
-                      {item.title}
+                      <span>{item.title}</span>
+                      {item.size && (
+                        <span className="ml-2 inline-block border border-border bg-canvas px-1.5 py-0.5 text-[10px] font-mono uppercase text-ink-soft">
+                          Size: {item.size}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-center text-ink-soft font-mono">
                       {item.quantity}

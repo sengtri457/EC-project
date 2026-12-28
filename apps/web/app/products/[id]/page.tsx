@@ -181,11 +181,6 @@ export default async function ProductPage({
                   Fabric: {product.fabric}
                 </p>
               )}
-              {product.sizes && product.sizes.length > 0 && (
-                <p className="mt-1.5 text-xs font-mono text-ink-soft">
-                  Sizes: {product.sizes.join(", ")}
-                </p>
-              )}
             </div>
 
             <div className="mt-8 border-t border-border pt-6">

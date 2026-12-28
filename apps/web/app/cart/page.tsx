@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
+import { getCartLineKey } from "@/lib/cartKey";
 import CartItemRow from "@/components/CartItemRow";
 import OrderSummary from "@/components/OrderSummary";
 import OrderStepper from "@/components/OrderStepper";
@@ -103,7 +104,10 @@ export default function CartPage() {
         {/* Item Rows */}
         <div className="space-y-4 lg:col-span-8">
           {items.map((item) => (
-            <CartItemRow key={item.productId} item={item} />
+            <CartItemRow
+              key={getCartLineKey(item.productId, item.size)}
+              item={item}
+            />
           ))}
 
           <div className="pt-6 flex items-center justify-between border-t border-border">

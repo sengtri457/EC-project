@@ -56,7 +56,7 @@ export function buildInvoiceHtml(order: Order): string {
           CLO-${item.productId.toString().padStart(4, "0")}
         </td>
         <td style="padding: 14px 18px; border-bottom: 1px solid #ebebea; font-size: 13px; font-weight: 600; color: #111111;">
-          ${escapeHtml(item.title)}
+          ${escapeHtml(item.title)}${item.size ? ` <span style="font-family: monospace; font-size: 11px; font-weight: 400; color: #666660;">(Size: ${escapeHtml(item.size)})</span>` : ""}
         </td>
         <td style="padding: 14px 18px; border-bottom: 1px solid #ebebea; font-size: 12px; text-align: center; color: #555555; font-family: monospace;">
           ${item.quantity}

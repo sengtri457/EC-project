@@ -31,8 +31,8 @@ export default function CartItemRow({ item }: CartItemRowProps) {
           <input
             type="checkbox"
             checked={isSelected}
-            onChange={() => toggleSelectItem(item.productId)}
-            aria-label={`Select ${item.title} for checkout`}
+            onChange={() => toggleSelectItem(item.productId, item.size)}
+            aria-label={`Select ${item.title}${item.size ? ` size ${item.size}` : ""} for checkout`}
             className="h-4 w-4 rounded-none accent-ink cursor-pointer transition-transform active:scale-90"
           />
         </label>
@@ -52,6 +52,11 @@ export default function CartItemRow({ item }: CartItemRowProps) {
             <span className="type-display text-base text-ink line-clamp-1">
               {item.title}
             </span>
+            {item.size && (
+              <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 bg-canvas text-ink border border-border">
+                Size: {item.size}
+              </span>
+            )}
             {!isSelected && (
               <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 bg-backdrop text-ink-soft border border-border">
                 Saved for later
@@ -74,7 +79,7 @@ export default function CartItemRow({ item }: CartItemRowProps) {
         <div className="flex h-9 items-center border border-ink bg-paper">
           <button
             type="button"
-            onClick={() => updateQty(item.productId, item.quantity - 1, maxStock)}
+            onClick={() => updateQty(item.productId, item.quantity - 1, maxStock, item.size)}
             disabled={item.quantity <= 1}
             aria-label="Decrease quantity"
             className="flex h-full w-8 items-center justify-center text-ink hover:text-ctrl-red disabled:opacity-30 disabled:cursor-not-allowed transition-colors font-mono"
@@ -86,7 +91,7 @@ export default function CartItemRow({ item }: CartItemRowProps) {
           </span>
           <button
             type="button"
-            onClick={() => updateQty(item.productId, item.quantity + 1, maxStock)}
+            onClick={() => updateQty(item.productId, item.quantity + 1, maxStock, item.size)}
             disabled={item.quantity >= maxStock}
             aria-label="Increase quantity"
             className="flex h-full w-8 items-center justify-center text-ink hover:text-ctrl-red disabled:opacity-30 disabled:cursor-not-allowed transition-colors font-mono"
@@ -105,7 +110,7 @@ export default function CartItemRow({ item }: CartItemRowProps) {
           </span>
           <button
             type="button"
-            onClick={() => removeItem(item.productId)}
+            onClick={() => removeItem(item.productId, item.size)}
             className="mt-0.5 text-[11px] font-mono text-ink-soft hover:text-ctrl-red transition-colors underline cursor-pointer"
           >
             Remove
