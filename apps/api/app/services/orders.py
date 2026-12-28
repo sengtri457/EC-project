@@ -96,9 +96,9 @@ def verify_order_receipt_token(order: Order, provided_token: str | None) -> bool
 
 def expire_stale_khqr_orders() -> int:
     now = datetime.now(timezone.utc)
-    stale_payments = (
-        db.session.query(Payment)
-        .join(Order, Payment.order_id == Order.id)
+    query = (
+        db.session.query(Order)
+        .join(Payment, Payment.order_id == Order.id)
         .filter(
             Order.status == "pending_payment",
             Payment.method == "khqr",
@@ -106,12 +106,19 @@ def expire_stale_khqr_orders() -> int:
             Payment.expires_at.is_not(None),
             Payment.expires_at < now,
         )
-        .all()
+        .order_by(Order.id.asc())
     )
+    if db.engine.dialect.name == "postgresql":
+        query = query.with_for_update(skip_locked=True, of=Order)
+
+    seen_order_ids: set[int] = set()
     count = 0
-    for payment in stale_payments:
-        order = payment.order
-        if order.status != "pending_payment":
+    for order in query.all():
+        if order.id in seen_order_ids or order.status != "pending_payment":
+            continue
+        seen_order_ids.add(order.id)
+        payment = order.latest_payment
+        if payment is None or payment.method != "khqr" or payment.status != "pending":
             continue
         restore_order_stock(order)
         order.status = "cancelled"

@@ -54,7 +54,10 @@ def get_admin_order(order_code: str):
 @admin_orders_bp.patch("/orders/<string:order_code>/status")
 @admin_required
 def update_admin_order_status(order_code: str):
-    order = db.session.query(Order).filter_by(order_code=order_code).first()
+    query = db.session.query(Order).filter_by(order_code=order_code)
+    if db.engine.dialect.name == "postgresql":
+        query = query.with_for_update()
+    order = query.first()
     if order is None:
         return jsonify({"error": "Order not found"}), 404
 
