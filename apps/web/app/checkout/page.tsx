@@ -33,6 +33,7 @@ export default function CheckoutPage() {
   const [pendingPayment, setPendingPayment] = useState<{
     order: Order;
     khqr: KhqrPayload;
+    receiptToken?: string;
   } | null>(null);
 
   const {
@@ -161,11 +162,17 @@ export default function CheckoutPage() {
     setErrors({});
   };
 
+  const buildInvoiceHref = (orderId: string, token?: string) =>
+    token
+      ? `/invoice/${orderId}?token=${encodeURIComponent(token)}`
+      : `/invoice/${orderId}`;
+
   const handleKhqrConfirmed = (updatedOrder: Order) => {
+    const token = pendingPayment?.receiptToken;
     setIsSubmitted(true);
     removeSelectedItems();
     startTransition(() => {
-      router.push(`/invoice/${updatedOrder.id}`);
+      router.push(buildInvoiceHref(updatedOrder.id, token));
     });
   };
 
@@ -240,13 +247,17 @@ export default function CheckoutPage() {
         (formData.paymentMethod || "khqr") === "khqr" &&
         response.khqr
       ) {
-        setPendingPayment({ order: response.order, khqr: response.khqr });
+        setPendingPayment({
+          order: response.order,
+          khqr: response.khqr,
+          receiptToken: response.receiptToken,
+        });
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
         setIsSubmitted(true);
         removeSelectedItems();
         startTransition(() => {
-          router.push(`/invoice/${response.order.id}`);
+          router.push(buildInvoiceHref(response.order.id, response.receiptToken));
         });
       }
     } catch (err) {
@@ -295,12 +306,16 @@ export default function CheckoutPage() {
         <KhqrPaymentPanel
           order={pendingPayment.order}
           khqr={pendingPayment.khqr}
+          receiptToken={pendingPayment.receiptToken}
           onPaymentConfirmed={handleKhqrConfirmed}
         />
 
         <div className="text-center">
           <Link
-            href={`/invoice/${pendingPayment.order.id}`}
+            href={buildInvoiceHref(
+              pendingPayment.order.id,
+              pendingPayment.receiptToken
+            )}
             className="text-xs font-mono text-ink-soft hover:text-ink underline underline-offset-4"
           >
             View Order Status Page &rarr;

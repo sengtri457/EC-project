@@ -1,6 +1,6 @@
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from app.extensions import db
 from app.models import Customer, Order, OrderItem, Payment, Product
@@ -85,6 +85,40 @@ def update_order_status(order: Order, new_status: str) -> Order:
     order.status = clean_status
     db.session.commit()
     return order
+
+
+def verify_order_receipt_token(order: Order, provided_token: str | None) -> bool:
+    if not provided_token or not order.receipt_token:
+        return False
+    return secrets.compare_digest(order.receipt_token, provided_token.strip())
+
+
+def expire_stale_khqr_orders() -> int:
+    now = datetime.now(timezone.utc)
+    stale_payments = (
+        db.session.query(Payment)
+        .join(Order, Payment.order_id == Order.id)
+        .filter(
+            Order.status == "pending_payment",
+            Payment.method == "khqr",
+            Payment.status == "pending",
+            Payment.expires_at.is_not(None),
+            Payment.expires_at < now,
+        )
+        .all()
+    )
+    count = 0
+    for payment in stale_payments:
+        order = payment.order
+        if order.status != "pending_payment":
+            continue
+        restore_order_stock(order)
+        order.status = "cancelled"
+        payment.status = "expired"
+        count += 1
+    if count:
+        db.session.commit()
+    return count
 
 
 class OrderValidationError(Exception):
@@ -238,8 +272,18 @@ def create_order(payload: dict, config: dict) -> dict:
     if not isinstance(payload, dict):
         raise OrderValidationError("Request body must be a JSON object.")
 
+    expire_stale_khqr_orders()
     customer_data = _validate_customer_payload(payload.get("customer"))
     item_quantities = _validate_items_payload(payload.get("items"))
+
+    if customer_data["payment_method"] == "card" and not config.get(
+        "ALLOW_DEMO_CARD_PAYMENT", False
+    ):
+        raise OrderValidationError(
+            "Card payment is currently unavailable.",
+            status_code=400,
+            field="paymentMethod",
+        )
 
     currency = str(payload.get("currency") or "USD").strip().upper()
     if currency not in ("USD", "KHR"):
@@ -326,6 +370,7 @@ def create_order(payload: dict, config: dict) -> dict:
 
     order = Order(
         order_code=order_code,
+        receipt_token=secrets.token_urlsafe(24),
         tracking_number=_generate_tracking_number(),
         customer_id=customer.id,
         recipient_name=customer_data["name"],
@@ -351,6 +396,7 @@ def create_order(payload: dict, config: dict) -> dict:
 
     khqr_payload = None
     khqr_md5 = None
+    expires_at = None
     if payment_method == "khqr":
         khqr_amount = totals["total_khr"] if currency == "KHR" else totals["total"]
         generated = generate_khqr(
@@ -363,6 +409,7 @@ def create_order(payload: dict, config: dict) -> dict:
         )
         khqr_payload = generated["qr_string"]
         khqr_md5 = generated["md5"]
+        expires_at = now + timedelta(minutes=int(config.get("KHQR_EXPIRY_MINUTES", 30)))
 
     order.payments.append(
         Payment(
@@ -374,6 +421,7 @@ def create_order(payload: dict, config: dict) -> dict:
             currency=currency,
             khqr_payload=khqr_payload,
             khqr_md5=khqr_md5,
+            expires_at=expires_at,
             external_ref=f"CARD-{order_code}" if payment_method == "card" else None,
             paid_at=paid_at,
         )
@@ -382,7 +430,7 @@ def create_order(payload: dict, config: dict) -> dict:
     db.session.add(order)
     db.session.commit()
 
-    response = {"order": order.to_dict()}
+    response = {"order": order.to_dict(), "receiptToken": order.receipt_token}
     if payment_method == "khqr":
         response["khqr"] = build_khqr_payload_for_order(order, config)
     return response

@@ -13,6 +13,8 @@ def app():
             "SECRET_KEY": "test-secret",
             "SQLALCHEMY_DATABASE_URI": test_db_url,
             "KHQR_ALLOW_DEMO_CONFIRM": True,
+            "ALLOW_DEMO_CARD_PAYMENT": True,
+            "KHQR_EXPIRY_MINUTES": 30,
             "BAKONG_ACCOUNT_ID": "clothes_shop@aclb",
             "BAKONG_MERCHANT_NAME": "Clothes Shop",
             "BAKONG_MERCHANT_CITY": "Phnom Penh",

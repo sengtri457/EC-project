@@ -1,15 +1,26 @@
 from datetime import datetime, timezone
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, session
 from app.extensions import db
+from app.models import AdminUser
 from app.services.khqr import check_bakong_payment
 from app.services.orders import (
     OrderValidationError,
     build_khqr_payload_for_order,
     create_order,
+    expire_stale_khqr_orders,
     get_order_by_code,
+    verify_order_receipt_token,
 )
 
 orders_bp = Blueprint("orders", __name__, url_prefix="/api")
+
+
+def _has_order_access(order) -> bool:
+    admin_id = session.get("admin_id")
+    if admin_id and db.session.get(AdminUser, admin_id) is not None:
+        return True
+    provided = request.args.get("token") or request.headers.get("X-Receipt-Token")
+    return verify_order_receipt_token(order, provided)
 
 
 @orders_bp.post("/orders")
@@ -28,9 +39,12 @@ def post_order():
 
 @orders_bp.get("/orders/<string:order_code>")
 def get_order(order_code: str):
+    expire_stale_khqr_orders()
     order = get_order_by_code(order_code)
     if order is None:
         return jsonify({"error": "Order not found"}), 404
+    if not _has_order_access(order):
+        return jsonify({"error": "Valid receipt token required."}), 403
 
     response = {"order": order.to_dict()}
     khqr = build_khqr_payload_for_order(order, current_app.config)
@@ -41,9 +55,12 @@ def get_order(order_code: str):
 
 @orders_bp.post("/orders/<string:order_code>/khqr/verify")
 def verify_order_khqr(order_code: str):
+    expire_stale_khqr_orders()
     order = get_order_by_code(order_code)
     if order is None:
         return jsonify({"error": "Order not found"}), 404
+    if not _has_order_access(order):
+        return jsonify({"error": "Valid receipt token required."}), 403
 
     payment = order.latest_payment
     if payment is None or payment.method != "khqr" or not payment.khqr_md5:
@@ -92,9 +109,12 @@ def confirm_order_khqr_demo(order_code: str):
     if not current_app.config.get("KHQR_ALLOW_DEMO_CONFIRM", False):
         return jsonify({"error": "Demo KHQR confirmation is disabled"}), 403
 
+    expire_stale_khqr_orders()
     order = get_order_by_code(order_code)
     if order is None:
         return jsonify({"error": "Order not found"}), 404
+    if not _has_order_access(order):
+        return jsonify({"error": "Valid receipt token required."}), 403
 
     payment = order.latest_payment
     if payment is None or payment.method != "khqr":

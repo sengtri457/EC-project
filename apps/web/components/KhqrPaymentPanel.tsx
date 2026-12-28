@@ -9,12 +9,14 @@ import { toKhr } from "@/lib/cambodiaLocations";
 interface KhqrPaymentPanelProps {
   order: Order;
   khqr: KhqrPayload;
+  receiptToken?: string;
   onPaymentConfirmed: (updatedOrder: Order) => void;
 }
 
 export default function KhqrPaymentPanel({
   order,
   khqr,
+  receiptToken,
   onPaymentConfirmed,
 }: KhqrPaymentPanelProps) {
   const [statusMessage, setStatusMessage] = useState<string>(
@@ -42,7 +44,7 @@ export default function KhqrPaymentPanel({
     setErrorMessage(null);
 
     try {
-      const result = await verifyKhqr(order.id);
+      const result = await verifyKhqr(order.id, receiptToken);
       if (!mountedRef.current) return;
 
       if (result.paid) {
@@ -70,7 +72,7 @@ export default function KhqrPaymentPanel({
         setIsChecking(false);
       }
     }
-  }, [order.id, onPaymentConfirmed]);
+  }, [order.id, receiptToken, onPaymentConfirmed]);
 
   useEffect(() => {
     if (khqr.mode !== "live") return;
@@ -86,7 +88,7 @@ export default function KhqrPaymentPanel({
     setIsConfirmingDemo(true);
     setErrorMessage(null);
     try {
-      const result = await confirmDemoKhqr(order.id);
+      const result = await confirmDemoKhqr(order.id, receiptToken);
       if (!mountedRef.current) return;
       if (result.confirmed) {
         setStatusMessage("Demo payment confirmed. Opening your receipt...");

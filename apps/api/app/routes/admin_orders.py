@@ -48,7 +48,7 @@ def get_admin_order(order_code: str):
     order = db.session.query(Order).filter_by(order_code=order_code).first()
     if order is None:
         return jsonify({"error": "Order not found"}), 404
-    return jsonify({"order": order.to_dict()}), 200
+    return jsonify({"order": order.to_dict(include_receipt_token=True)}), 200
 
 
 @admin_orders_bp.patch("/orders/<string:order_code>/status")
@@ -68,4 +68,4 @@ def update_admin_order_status(order_code: str):
         db.session.rollback()
         return jsonify({"error": exc.message}), exc.status_code
 
-    return jsonify({"order": updated.to_dict()}), 200
+    return jsonify({"order": updated.to_dict(include_receipt_token=True)}), 200

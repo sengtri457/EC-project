@@ -35,6 +35,7 @@ class Payment(db.Model):
     khqr_payload = db.Column(db.Text, nullable=True)
     khqr_md5 = db.Column(db.String(64), nullable=True, index=True)
     external_ref = db.Column(db.String(120), nullable=True, index=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=True, index=True)
     paid_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(
         db.DateTime(timezone=True),
@@ -57,6 +58,7 @@ class Payment(db.Model):
             "currency": self.currency,
             "khqrMd5": self.khqr_md5,
             "externalRef": self.external_ref,
+            "expiresAt": self.expires_at.isoformat() if self.expires_at else None,
             "paidAt": self.paid_at.isoformat() if self.paid_at else None,
             "createdAt": self.created_at.isoformat() if self.created_at else None,
         }
