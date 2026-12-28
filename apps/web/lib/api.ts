@@ -1,5 +1,6 @@
 import {
   AdminProductPayload,
+  AdminTaxonomiesResponse,
   AdminUser,
   CanonicalOrderStatus,
   CapsuleGroup,
@@ -111,6 +112,24 @@ export async function serverGetProducts(
   });
   const data = await parseApiResponse<{ products: Product[]; total: number }>(
     response
+  );
+  return (data.products || []).map(normalizeProduct);
+}
+
+export async function getProducts(
+  filters: ProductQueryFilters = {}
+): Promise<Product[]> {
+  const query = buildQueryString({
+    q: filters.q,
+    audience: filters.audience,
+    dept: filters.dept || filters.department,
+    subcategory: filters.subcategory,
+    capsule: filters.capsule,
+    sort: filters.sort && filters.sort !== "featured" ? filters.sort : undefined,
+  });
+
+  const data = await clientFetch<{ products: Product[]; total: number }>(
+    `/api/products${query}`
   );
   return (data.products || []).map(normalizeProduct);
 }
@@ -253,6 +272,10 @@ export async function adminMe(): Promise<AdminUser | null> {
     }
     throw err;
   }
+}
+
+export async function adminGetTaxonomies(): Promise<AdminTaxonomiesResponse> {
+  return clientFetch<AdminTaxonomiesResponse>("/api/admin/taxonomies");
 }
 
 export async function adminGetProducts(params?: {

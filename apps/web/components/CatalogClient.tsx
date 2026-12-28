@@ -1,109 +1,203 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback } from "react";
-import { Product, Audience, Department, Subcategory } from "@/types";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { getProducts } from "@/lib/api";
+import type {
+  Audience,
+  CatalogInitialFilters,
+  Department,
+  Product,
+  Subcategory,
+} from "@/types";
 import CatalogFilterDrawer from "./CatalogFilterDrawer";
 import ProductCard from "./ProductCard";
 
 interface CatalogClientProps {
   initialProducts: Product[];
+  initialFilters?: CatalogInitialFilters;
 }
 
-export default function CatalogClient({ initialProducts }: CatalogClientProps) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedAudience, setSelectedAudience] = useState<Audience>("all");
-  const [selectedDepartment, setSelectedDepartment] = useState<Department>("all");
-  const [selectedSubcategory, setSelectedSubcategory] = useState<Subcategory>("all");
-  const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc">("featured");
+const DEFAULT_FILTERS: CatalogInitialFilters = {
+  audience: "all",
+  department: "all",
+  subcategory: "all",
+  q: "",
+  sort: "featured",
+};
+
+function serializeFilters(filters: CatalogInitialFilters): string {
+  const params = new URLSearchParams();
+  if (filters.audience !== "all") params.set("audience", filters.audience);
+  if (filters.department !== "all") params.set("dept", filters.department);
+  if (filters.subcategory !== "all")
+    params.set("subcategory", filters.subcategory);
+  if (filters.q.trim()) params.set("q", filters.q.trim());
+  if (filters.sort !== "featured") params.set("sort", filters.sort);
+  return params.toString();
+}
+
+function parseFiltersFromSearch(search: string): CatalogInitialFilters {
+  const params = new URLSearchParams(search);
+  const aud = (params.get("audience") || "").toLowerCase();
+  const dept = (params.get("dept") || params.get("department") || "").toLowerCase();
+  const sub = (params.get("subcategory") || "").toLowerCase();
+  const q = params.get("q") || params.get("search") || "";
+  const sort = (params.get("sort") || "").toLowerCase();
+
+  return {
+    audience: ["all", "men", "women", "kids", "unisex"].includes(aud)
+      ? (aud as Audience)
+      : "all",
+    department: ["all", "clothes", "shoes", "accessories"].includes(dept)
+      ? (dept as Department)
+      : "all",
+    subcategory: (sub || "all") as Subcategory,
+    q,
+    sort:
+      sort === "price-asc" || sort === "price-desc" || sort === "featured"
+        ? sort
+        : "featured",
+  };
+}
+
+export default function CatalogClient({
+  initialProducts,
+  initialFilters = DEFAULT_FILTERS,
+}: CatalogClientProps) {
+  const [products, setProducts] = useState<Product[]>(initialProducts);
+  const [searchQuery, setSearchQuery] = useState(initialFilters.q);
+  const [selectedAudience, setSelectedAudience] = useState<Audience>(
+    initialFilters.audience
+  );
+  const [selectedDepartment, setSelectedDepartment] = useState<Department>(
+    initialFilters.department
+  );
+  const [selectedSubcategory, setSelectedSubcategory] = useState<Subcategory>(
+    initialFilters.subcategory
+  );
+  const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc">(
+    initialFilters.sort
+  );
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const lastFetchedKeyRef = useRef<string>(serializeFilters(initialFilters));
+  const skipUrlSyncRef = useRef<boolean>(false);
+  const fetchCounterRef = useRef<number>(0);
+
+  useEffect(() => {
+    const incomingKey = serializeFilters(initialFilters);
+    if (incomingKey === lastFetchedKeyRef.current) {
+      return;
+    }
+    lastFetchedKeyRef.current = incomingKey;
+    skipUrlSyncRef.current = true;
+    setProducts(initialProducts);
+    setSearchQuery(initialFilters.q);
+    setSelectedAudience(initialFilters.audience);
+    setSelectedDepartment(initialFilters.department);
+    setSelectedSubcategory(initialFilters.subcategory);
+    setSortBy(initialFilters.sort);
+    setLoadError(null);
+  }, [initialProducts, initialFilters]);
 
   const syncFiltersFromLocation = useCallback(() => {
     if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const aud = params.get("audience");
-    const dept = params.get("dept") || params.get("department");
-    const sub = params.get("subcategory");
-    const q = params.get("q") || params.get("search");
-    const sort = params.get("sort");
-
-    if (aud && ["all", "men", "women", "kids", "unisex"].includes(aud)) {
-      setSelectedAudience(aud as Audience);
-    } else {
-      setSelectedAudience("all");
-    }
-
-    if (dept && ["all", "clothes", "shoes", "accessories"].includes(dept)) {
-      setSelectedDepartment(dept as Department);
-    } else {
-      setSelectedDepartment("all");
-    }
-
-    if (sub) {
-      setSelectedSubcategory(sub as Subcategory);
-    } else {
-      setSelectedSubcategory("all");
-    }
-
-    setSearchQuery(q ?? "");
-
-    if (sort === "price-asc" || sort === "price-desc" || sort === "featured") {
-      setSortBy(sort);
-    } else {
-      setSortBy("featured");
-    }
+    const parsed = parseFiltersFromSearch(window.location.search);
+    skipUrlSyncRef.current = true;
+    setSelectedAudience(parsed.audience);
+    setSelectedDepartment(parsed.department);
+    setSelectedSubcategory(parsed.subcategory);
+    setSearchQuery(parsed.q);
+    setSortBy(parsed.sort);
   }, []);
 
   useEffect(() => {
-    queueMicrotask(syncFiltersFromLocation);
     window.addEventListener("popstate", syncFiltersFromLocation);
     window.addEventListener("clothes:navigate-filter", syncFiltersFromLocation);
 
     return () => {
       window.removeEventListener("popstate", syncFiltersFromLocation);
-      window.removeEventListener("clothes:navigate-filter", syncFiltersFromLocation);
+      window.removeEventListener(
+        "clothes:navigate-filter",
+        syncFiltersFromLocation
+      );
     };
   }, [syncFiltersFromLocation]);
 
-  const filteredAndSortedProducts = useMemo(() => {
-    const filtered = initialProducts.filter((product) => {
-      // 1. Search Query Filter
-      const query = searchQuery.toLowerCase().trim();
-      const matchesSearch =
-        !query ||
-        product.title.toLowerCase().includes(query) ||
-        product.description.toLowerCase().includes(query) ||
-        (product.category && product.category.toLowerCase().includes(query)) ||
-        (product.fabric && product.fabric.toLowerCase().includes(query)) ||
-        (product.subcategory && product.subcategory.toLowerCase().includes(query));
+  const fetchFilteredProducts = useCallback(
+    async (filters: CatalogInitialFilters, updateUrl: boolean) => {
+      const key = serializeFilters(filters);
+      lastFetchedKeyRef.current = key;
 
-      // 2. Audience Filter (Level 1)
-      const matchesAudience =
-        selectedAudience === "all" ||
-        product.audience === selectedAudience ||
-        product.audience === "unisex";
+      if (updateUrl && typeof window !== "undefined") {
+        const nextUrl = key
+          ? `${window.location.pathname}?${key}`
+          : window.location.pathname;
+        window.history.replaceState({}, "", nextUrl);
+      }
 
-      // 3. Department Filter (Level 2)
-      const matchesDepartment =
-        selectedDepartment === "all" || product.department === selectedDepartment;
+      const requestId = ++fetchCounterRef.current;
+      setIsLoading(true);
+      setLoadError(null);
+      try {
+        const fetched = await getProducts({
+          q: filters.q.trim() || undefined,
+          audience: filters.audience !== "all" ? filters.audience : undefined,
+          dept: filters.department !== "all" ? filters.department : undefined,
+          subcategory:
+            filters.subcategory !== "all" ? filters.subcategory : undefined,
+          sort: filters.sort,
+        });
+        if (requestId === fetchCounterRef.current) {
+          setProducts(fetched);
+        }
+      } catch {
+        if (requestId === fetchCounterRef.current) {
+          setLoadError("Unable to load matching products. Please try again.");
+        }
+      } finally {
+        if (requestId === fetchCounterRef.current) {
+          setIsLoading(false);
+        }
+      }
+    },
+    []
+  );
 
-      // 4. Subcategory Filter (Level 3)
-      const matchesSubcategory =
-        selectedSubcategory === "all" || product.subcategory === selectedSubcategory;
+  useEffect(() => {
+    const currentFilters: CatalogInitialFilters = {
+      audience: selectedAudience,
+      department: selectedDepartment,
+      subcategory: selectedSubcategory,
+      q: searchQuery,
+      sort: sortBy,
+    };
+    const nextKey = serializeFilters(currentFilters);
+    const shouldUpdateUrl = !skipUrlSyncRef.current;
+    skipUrlSyncRef.current = false;
 
-      return matchesSearch && matchesAudience && matchesDepartment && matchesSubcategory;
-    });
+    if (nextKey === lastFetchedKeyRef.current) {
+      return;
+    }
 
-    return filtered.sort((a, b) => {
-      if (sortBy === "price-asc") return a.price - b.price;
-      if (sortBy === "price-desc") return b.price - a.price;
-      return a.id - b.id;
-    });
+    const timeout = window.setTimeout(
+      () => {
+        void fetchFilteredProducts(currentFilters, shouldUpdateUrl);
+      },
+      searchQuery ? 200 : 0
+    );
+
+    return () => {
+      window.clearTimeout(timeout);
+    };
   }, [
-    initialProducts,
-    searchQuery,
     selectedAudience,
     selectedDepartment,
     selectedSubcategory,
+    searchQuery,
     sortBy,
+    fetchFilteredProducts,
   ]);
 
   const handleResetFilters = () => {
@@ -112,10 +206,19 @@ export default function CatalogClient({ initialProducts }: CatalogClientProps) {
     setSelectedDepartment("all");
     setSelectedSubcategory("all");
     setSortBy("featured");
+  };
 
-    if (typeof window !== "undefined" && window.location.search) {
-      window.history.pushState({}, "", window.location.pathname);
-    }
+  const handleRetry = () => {
+    void fetchFilteredProducts(
+      {
+        audience: selectedAudience,
+        department: selectedDepartment,
+        subcategory: selectedSubcategory,
+        q: searchQuery,
+        sort: sortBy,
+      },
+      false
+    );
   };
 
   return (
@@ -135,12 +238,17 @@ export default function CatalogClient({ initialProducts }: CatalogClientProps) {
           </div>
 
           <div className="text-xs font-mono text-ink-soft shrink-0">
-            Displaying <span className="font-bold text-ink">{filteredAndSortedProducts.length}</span> of{" "}
-            {initialProducts.length} items
+            {isLoading ? (
+              <span>Updating results...</span>
+            ) : (
+              <span>
+                Showing <span className="font-bold text-ink">{products.length}</span>{" "}
+                {products.length === 1 ? "item" : "items"}
+              </span>
+            )}
           </div>
         </div>
 
-        {/* Option 2: Interactive Capsule Slide-Over Drawer */}
         <CatalogFilterDrawer
           selectedAudience={selectedAudience}
           onSelectAudience={setSelectedAudience}
@@ -152,25 +260,47 @@ export default function CatalogClient({ initialProducts }: CatalogClientProps) {
           onSearchChange={setSearchQuery}
           sortBy={sortBy}
           onSortChange={setSortBy}
-          filteredCount={filteredAndSortedProducts.length}
-          totalCount={initialProducts.length}
+          filteredCount={products.length}
+          totalCount={products.length}
           onReset={handleResetFilters}
         />
 
-        {/* 3-Column Architectural Hairline Lookbook Grid (2-cols on mobile for tight balance) */}
-        <div className="mt-8 border-t border-l border-border grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3">
-          {filteredAndSortedProducts.map((product) => (
+        {loadError && (
+          <div
+            role="alert"
+            className="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border border-ctrl-red/40 bg-ctrl-red/10 px-4 py-3 text-xs font-mono text-ctrl-red"
+          >
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="type-label min-h-[36px] border border-ctrl-red bg-paper px-4 py-1.5 text-[11px] uppercase tracking-wider text-ctrl-red hover:bg-ctrl-red hover:text-paper transition-colors cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        <div
+          className={`mt-8 border-t border-l border-border grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 transition-opacity ${
+            isLoading ? "opacity-70" : "opacity-100"
+          }`}
+        >
+          {products.map((product) => (
             <ProductCard key={product.id} product={product} />
           ))}
         </div>
 
-        {filteredAndSortedProducts.length === 0 && (
+        {!isLoading && !loadError && products.length === 0 && (
           <div className="py-20 text-center border border-border bg-paper/60 mt-8">
-            <p className="type-display text-lg text-ink">No matching silhouettes found</p>
+            <p className="type-display text-lg text-ink">
+              No matching silhouettes found
+            </p>
             <p className="text-xs text-ink-soft mt-1 font-mono">
               No items match your filter criteria.
             </p>
             <button
+              type="button"
               onClick={handleResetFilters}
               className="type-label mt-5 px-5 py-2.5 bg-ink text-paper text-xs uppercase tracking-widest hover:bg-ink-soft transition-colors cursor-pointer"
             >

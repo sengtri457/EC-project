@@ -207,3 +207,26 @@ def test_validate_cart_returns_live_prices_and_stock_issues(app, client, monkeyp
     assert results[4]["reason"] is None
     assert results[4]["availableStock"] > 0
     assert results[4]["livePrice"] == p3_price
+
+
+def test_list_products_supports_optional_pagination(app, client, monkeypatch):
+    _seed(monkeypatch)
+    resp = client.get("/api/products?page=2&per_page=10")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["total"] == 26
+    assert body["page"] == 2
+    assert body["perPage"] == 10
+    assert body["pages"] == 3
+    assert len(body["products"]) == 10
+
+    page3 = client.get("/api/products?page=3&per_page=10")
+    assert page3.status_code == 200
+    assert len(page3.get_json()["products"]) == 6
+
+    clamped = client.get("/api/products?page=1&per_page=500")
+    assert clamped.status_code == 200
+    assert clamped.get_json()["perPage"] == 100
+
+    bad = client.get("/api/products?page=abc")
+    assert bad.status_code == 400

@@ -1,10 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ApiError, adminCreateProduct, adminUpdateProduct } from "@/lib/api";
-import type { Audience, Product, ProductStatus } from "@/types";
+import {
+  ApiError,
+  adminCreateProduct,
+  adminGetTaxonomies,
+  adminUpdateProduct,
+} from "@/lib/api";
+import type {
+  AdminTaxonomiesResponse,
+  Audience,
+  Product,
+  ProductStatus,
+} from "@/types";
 
 interface AdminProductFormProps {
   mode: "create" | "edit";
@@ -75,6 +85,45 @@ export default function AdminProductForm({
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [taxonomies, setTaxonomies] = useState<AdminTaxonomiesResponse | null>(
+    null
+  );
+  const [taxonomiesLoading, setTaxonomiesLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    adminGetTaxonomies()
+      .then((data) => {
+        if (!cancelled) {
+          setTaxonomies(data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTaxonomies(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setTaxonomiesLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const departmentOptions = taxonomies
+    ? taxonomies.categories.filter((cat) => cat.parentId === null)
+    : [];
+  const subcategoryOptions = taxonomies
+    ? taxonomies.categories.filter(
+        (cat) =>
+          cat.parentId !== null &&
+          (!department || cat.parentSlug === department)
+      )
+    : [];
+  const capsuleOptions = taxonomies ? taxonomies.capsules : [];
 
   const trimmedImageUrl = imageUrl.trim();
   const hasValidPreviewPrefix =
@@ -153,6 +202,35 @@ export default function AdminProductForm({
       ? Object.values(sizeStockPayload).reduce((sum, n) => sum + n, 0)
       : Number.parseInt(stock, 10);
 
+    const cleanDept = department.trim().toLowerCase();
+    const cleanSub = subcategory.trim().toLowerCase();
+    let categoryPayload: {
+      categoryId?: number | null;
+      department?: string;
+      subcategory?: string;
+    } = {};
+
+    if (!cleanDept && !cleanSub) {
+      categoryPayload = { categoryId: null };
+    } else if (taxonomies) {
+      const matched = cleanSub
+        ? taxonomies.categories.find((cat) => cat.slug === cleanSub)
+        : taxonomies.categories.find(
+            (cat) => cat.parentId === null && cat.slug === cleanDept
+          );
+      categoryPayload = matched
+        ? { categoryId: matched.id }
+        : {
+            department: cleanDept || undefined,
+            subcategory: cleanSub || undefined,
+          };
+    } else {
+      categoryPayload = {
+        department: cleanDept || undefined,
+        subcategory: cleanSub || undefined,
+      };
+    }
+
     const payload = {
       name: name.trim(),
       title: name.trim(),
@@ -162,10 +240,9 @@ export default function AdminProductForm({
       image_url: trimmedImageUrl,
       status,
       audience,
-      department: department.trim() || undefined,
-      subcategory: subcategory.trim() || undefined,
+      ...categoryPayload,
       capsuleId: capsuleId.trim() || null,
-      fabric: fabric.trim() || undefined,
+      fabric: fabric.trim() || null,
       sizes: uniqueSizes,
       ...(sizeStockPayload ? { sizeStock: sizeStockPayload } : {}),
     };
@@ -386,13 +463,34 @@ export default function AdminProductForm({
                 <select
                   id="product-department"
                   value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
+                  onChange={(e) => {
+                    const nextDept = e.target.value;
+                    setDepartment(nextDept);
+                    if (nextDept && subcategory && taxonomies) {
+                      const subMatch = taxonomies.categories.find(
+                        (cat) => cat.slug === subcategory
+                      );
+                      if (subMatch && subMatch.parentSlug !== nextDept) {
+                        setSubcategory("");
+                      }
+                    }
+                  }}
                   className="w-full h-10 border border-border-strong bg-canvas px-3 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
                 >
-                  <option value="">Not specified</option>
-                  <option value="clothes">Clothes</option>
-                  <option value="shoes">Shoes</option>
-                  <option value="accessories">Accessories</option>
+                  <option value="">
+                    {taxonomiesLoading ? "Loading departments..." : "None"}
+                  </option>
+                  {departmentOptions.length > 0
+                    ? departmentOptions.map((dept) => (
+                        <option key={dept.id} value={dept.slug}>
+                          {dept.name}
+                        </option>
+                      ))
+                    : department
+                      ? (
+                        <option value={department}>{department}</option>
+                        )
+                      : null}
                 </select>
               </div>
 
@@ -401,16 +499,43 @@ export default function AdminProductForm({
                   htmlFor="product-subcategory"
                   className="block text-[11px] font-mono uppercase tracking-wider text-ink-soft mb-1.5"
                 >
-                  Subcategory Slug
+                  Subcategory
                 </label>
-                <input
+                <select
                   id="product-subcategory"
-                  type="text"
                   value={subcategory}
-                  onChange={(e) => setSubcategory(e.target.value)}
-                  placeholder="tshirt, sweater, hoodies, running..."
+                  onChange={(e) => {
+                    const nextSub = e.target.value;
+                    setSubcategory(nextSub);
+                    if (nextSub && taxonomies) {
+                      const subMatch = taxonomies.categories.find(
+                        (cat) => cat.slug === nextSub
+                      );
+                      if (subMatch?.parentSlug) {
+                        setDepartment(subMatch.parentSlug);
+                      }
+                    }
+                  }}
                   className="w-full h-10 border border-border-strong bg-canvas px-3 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
-                />
+                >
+                  <option value="">
+                    {taxonomiesLoading ? "Loading subcategories..." : "None"}
+                  </option>
+                  {subcategoryOptions.length > 0
+                    ? subcategoryOptions.map((sub) => (
+                        <option key={sub.id} value={sub.slug}>
+                          {sub.name}
+                          {!department && sub.parentSlug
+                            ? ` (${sub.parentSlug})`
+                            : ""}
+                        </option>
+                      ))
+                    : subcategory
+                      ? (
+                        <option value={subcategory}>{subcategory}</option>
+                        )
+                      : null}
+                </select>
               </div>
 
               <div>
@@ -418,16 +543,29 @@ export default function AdminProductForm({
                   htmlFor="product-capsule"
                   className="block text-[11px] font-mono uppercase tracking-wider text-ink-soft mb-1.5"
                 >
-                  Capsule Slug
+                  Capsule
                 </label>
-                <input
+                <select
                   id="product-capsule"
-                  type="text"
                   value={capsuleId}
                   onChange={(e) => setCapsuleId(e.target.value)}
-                  placeholder="Optional capsule slug"
                   className="w-full h-10 border border-border-strong bg-canvas px-3 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
-                />
+                >
+                  <option value="">
+                    {taxonomiesLoading ? "Loading capsules..." : "None"}
+                  </option>
+                  {capsuleOptions.length > 0
+                    ? capsuleOptions.map((cap) => (
+                        <option key={cap.id} value={cap.slug}>
+                          {cap.name}
+                        </option>
+                      ))
+                    : capsuleId
+                      ? (
+                        <option value={capsuleId}>{capsuleId}</option>
+                        )
+                      : null}
+                </select>
               </div>
 
               <div>

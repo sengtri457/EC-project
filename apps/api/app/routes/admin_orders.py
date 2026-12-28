@@ -8,6 +8,7 @@ from app.services.orders import (
     VALID_ORDER_STATUSES,
     update_order_status,
 )
+from app.services.pagination import paginate_query
 
 admin_orders_bp = Blueprint("admin_orders", __name__, url_prefix="/api/admin")
 
@@ -38,8 +39,12 @@ def list_admin_orders():
             )
         )
 
-    orders = query.order_by(Order.created_at.desc(), Order.id.desc()).all()
-    return jsonify({"orders": [order.to_dict() for order in orders], "total": len(orders)}), 200
+    query = query.order_by(Order.created_at.desc(), Order.id.desc())
+    try:
+        orders, meta = paginate_query(query, request.args)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"orders": [order.to_dict() for order in orders], **meta}), 200
 
 
 @admin_orders_bp.get("/orders/<string:order_code>")

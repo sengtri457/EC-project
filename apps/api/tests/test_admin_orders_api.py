@@ -243,3 +243,34 @@ def test_admin_order_status_state_machine_restocks_and_syncs_payment(
     assert delivered_order["status"] == "delivered"
     assert delivered_order["paymentStatus"] == "paid"
     assert delivered_order["paidAt"] is not None
+
+
+def test_admin_orders_supports_optional_pagination(app, client, monkeypatch):
+    _seed_and_login(client, monkeypatch)
+
+    for idx in range(3):
+        resp = client.post(
+            "/api/orders",
+            json={
+                "customer": {
+                    "name": f"Customer {idx}",
+                    "email": f"c{idx}@example.com",
+                    "phone": f"01200011{idx}",
+                    "cityProvince": "Siem Reap",
+                    "streetAddress": f"Street {idx}",
+                    "shippingMethod": "provincial",
+                    "paymentMethod": "cod",
+                },
+                "items": [{"productId": 3, "quantity": 1, "size": "M"}],
+            },
+        )
+        assert resp.status_code == 201
+
+    paged = client.get("/api/admin/orders?page=2&per_page=2")
+    assert paged.status_code == 200
+    body = paged.get_json()
+    assert body["total"] == 3
+    assert body["page"] == 2
+    assert body["perPage"] == 2
+    assert body["pages"] == 2
+    assert len(body["orders"]) == 1

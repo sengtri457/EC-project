@@ -20,6 +20,7 @@ def test_admin_products_endpoints_require_auth(app, client, monkeypatch):
     seed_database()
 
     assert client.get("/api/admin/products").status_code == 401
+    assert client.get("/api/admin/taxonomies").status_code == 401
     assert client.post("/api/admin/products", json={}).status_code == 401
     assert client.get("/api/admin/products/1").status_code == 401
     assert client.put("/api/admin/products/1", json={}).status_code == 401
@@ -217,3 +218,47 @@ def test_admin_product_size_stock_distribution_and_explicit_update(
     assert r_prod["stock"] == 7
     assert sum(r_prod["sizeStock"].values()) == 7
     assert r_prod["sizeStock"] == {"S": 3, "M": 2, "L": 2}
+
+
+def test_admin_taxonomies_and_clearing_optional_fields(app, client, monkeypatch):
+    _seed_and_login(client, monkeypatch)
+
+    tax = client.get("/api/admin/taxonomies")
+    assert tax.status_code == 200
+    tax_body = tax.get_json()
+    assert len(tax_body["categories"]) >= 12
+    assert len(tax_body["capsules"]) >= 4
+    for cat in tax_body["categories"]:
+        for key in ("id", "parentId", "parentSlug", "name", "slug"):
+            assert key in cat
+
+    paged = client.get("/api/admin/products?page=2&per_page=10")
+    assert paged.status_code == 200
+    paged_body = paged.get_json()
+    assert paged_body["total"] == 26
+    assert paged_body["page"] == 2
+    assert paged_body["perPage"] == 10
+    assert paged_body["pages"] == 3
+    assert len(paged_body["products"]) == 10
+
+    upd = client.put(
+        "/api/admin/products/1",
+        json={"categoryId": None, "capsuleId": None, "fabric": None},
+    )
+    assert upd.status_code == 200
+    product = upd.get_json()["product"]
+    assert product["categoryId"] is None
+    assert product["capsuleId"] is None
+    assert product["fabric"] is None
+
+    bad_sub = client.put(
+        "/api/admin/products/1",
+        json={"subcategory": "nonexistent-slug"},
+    )
+    assert bad_sub.status_code == 400
+
+    bad_dept = client.put(
+        "/api/admin/products/1",
+        json={"department": "nonexistent-dept"},
+    )
+    assert bad_dept.status_code == 400

@@ -44,7 +44,7 @@ export type Product = {
   department?: Department;
   subcategory?: Subcategory;
 
-  fabric?: string;
+  fabric?: string | null;
   sizes?: string[];
   sizeStock?: Record<string, number>;
   imageWidth?: number;
@@ -203,6 +203,36 @@ export type AdminUser = {
   name: string;
 };
 
+export type AdminCategoryOption = {
+  id: number;
+  parentId: number | null;
+  parentSlug: string | null;
+  name: string;
+  slug: string;
+};
+
+export type AdminCapsuleOption = {
+  id: number;
+  slug: string;
+  name: string;
+  subtitle?: string | null;
+  badge?: string | null;
+  sortOrder: number;
+};
+
+export type AdminTaxonomiesResponse = {
+  categories: AdminCategoryOption[];
+  capsules: AdminCapsuleOption[];
+};
+
+export type CatalogInitialFilters = {
+  audience: Audience;
+  department: Department;
+  subcategory: Subcategory;
+  q: string;
+  sort: "featured" | "price-asc" | "price-desc";
+};
+
 export type ProductQueryFilters = {
   q?: string;
   audience?: string;
@@ -252,7 +282,7 @@ export type AdminProductPayload = {
   audience?: Audience;
   department?: string;
   subcategory?: string;
-  fabric?: string;
+  fabric?: string | null;
   sizes?: string[];
   sizeStock?: Record<string, number>;
   capsuleId?: string | null;
