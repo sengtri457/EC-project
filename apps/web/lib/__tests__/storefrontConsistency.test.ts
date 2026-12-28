@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -53,5 +53,10 @@ describe("storefront UX hygiene checks", () => {
     const notFound = readWeb("app/not-found.tsx");
     expect(notFound).toContain('href="/catalog"');
     expect(notFound).not.toContain("bg-neutral-950");
+  });
+
+  it("removes legacy mock data and local orders modules", () => {
+    expect(existsSync(resolve(process.cwd(), "data/products.ts"))).toBe(false);
+    expect(existsSync(resolve(process.cwd(), "lib/orders.ts"))).toBe(false);
   });
 });

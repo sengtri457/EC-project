@@ -8,6 +8,7 @@ const apiInternalUrl = (
 const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, "../.."),
   images: {
+    // Admin-managed product images accept external URLs; unoptimized disables Next's proxy fetcher.
     unoptimized: true,
     remotePatterns: [
       { protocol: "https", hostname: "**" },
@@ -33,6 +34,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     agentFeedback: true,
+    // Keep worker count at 1 for reliable builds on Windows and memory-constrained hosts.
     cpus: 1,
   },
 };

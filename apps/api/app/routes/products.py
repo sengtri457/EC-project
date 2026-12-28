@@ -4,6 +4,7 @@ from sqlalchemy.orm import aliased, selectinload
 from app.extensions import db
 from app.models import Capsule, Category, Product
 from app.services.orders import expire_stale_khqr_orders
+from app.services.pagination import paginate_query
 
 products_bp = Blueprint("products", __name__, url_prefix="/api")
 
@@ -79,8 +80,11 @@ def list_products():
     else:
         query = query.order_by(Product.id.asc())
 
-    products = query.all()
-    return jsonify({"products": [p.to_dict() for p in products], "total": len(products)}), 200
+    try:
+        products, meta = paginate_query(query, request.args)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"products": [p.to_dict() for p in products], **meta}), 200
 
 
 @products_bp.get("/products/<int:product_id>")

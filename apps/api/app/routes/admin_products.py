@@ -7,6 +7,7 @@ from app.extensions import db
 from app.models import Capsule, Category, Product, ProductSize
 from app.models.product import distribute_stock_across_sizes
 from app.routes.admin_auth import admin_required
+from app.services.pagination import paginate_query
 
 admin_products_bp = Blueprint("admin_products", __name__, url_prefix="/api/admin")
 
@@ -123,42 +124,57 @@ def _resolve_category_id(payload: dict, *, provided_only: bool = False):
             raise ValueError(f"Category {raw_id} not found.")
         return True, cat.id
 
-    subcategory = str(payload.get("subcategory") or "").strip().lower()
-    if subcategory:
-        cat = (
-            db.session.query(Category)
-            .filter(Category.slug == subcategory, Category.parent_id.is_not(None))
-            .first()
-        )
-        if cat is None:
-            cat = db.session.query(Category).filter(Category.slug == subcategory).first()
-        if cat is not None:
-            return True, cat.id
-
-    department = str(payload.get("department") or "").strip().lower()
-    if department:
-        cat = (
-            db.session.query(Category)
-            .filter(Category.slug == department, Category.parent_id.is_(None))
-            .first()
-        )
-        if cat is not None:
-            return True, cat.id
-
-    category_val = str(payload.get("category") or "").strip()
-    if category_val:
-        cat = (
-            db.session.query(Category)
-            .filter(
-                or_(
-                    Category.name.ilike(category_val),
-                    Category.slug == category_val.lower(),
-                )
+    if "subcategory" in payload:
+        raw_sub = payload.get("subcategory")
+        subcategory = str(raw_sub or "").strip().lower()
+        if subcategory:
+            cat = (
+                db.session.query(Category)
+                .filter(Category.slug == subcategory, Category.parent_id.is_not(None))
+                .first()
             )
-            .first()
-        )
-        if cat is not None:
+            if cat is None:
+                cat = db.session.query(Category).filter(Category.slug == subcategory).first()
+            if cat is None:
+                raise ValueError(f"Subcategory '{subcategory}' not found.")
             return True, cat.id
+        if raw_sub in (None, ""):
+            return True, None
+
+    if "department" in payload:
+        raw_dept = payload.get("department")
+        department = str(raw_dept or "").strip().lower()
+        if department:
+            cat = (
+                db.session.query(Category)
+                .filter(Category.slug == department, Category.parent_id.is_(None))
+                .first()
+            )
+            if cat is None:
+                raise ValueError(f"Department '{department}' not found.")
+            return True, cat.id
+        if raw_dept in (None, ""):
+            return True, None
+
+    if "category" in payload:
+        raw_cat = payload.get("category")
+        category_val = str(raw_cat or "").strip()
+        if category_val:
+            cat = (
+                db.session.query(Category)
+                .filter(
+                    or_(
+                        Category.name.ilike(category_val),
+                        Category.slug == category_val.lower(),
+                    )
+                )
+                .first()
+            )
+            if cat is None:
+                raise ValueError(f"Category '{category_val}' not found.")
+            return True, cat.id
+        if raw_cat in (None, ""):
+            return True, None
 
     if provided_only:
         return False, None
@@ -192,6 +208,37 @@ def _load_product(product_id: int) -> Product | None:
     )
 
 
+@admin_products_bp.get("/taxonomies")
+@admin_required
+def list_admin_taxonomies():
+    categories = (
+        db.session.query(Category)
+        .options(selectinload(Category.parent))
+        .order_by(Category.parent_id.is_not(None), Category.parent_id.asc(), Category.id.asc())
+        .all()
+    )
+    capsules = (
+        db.session.query(Capsule)
+        .order_by(Capsule.sort_order.asc(), Capsule.id.asc())
+        .all()
+    )
+    return (
+        jsonify(
+            {
+                "categories": [
+                    {
+                        **cat.to_dict(),
+                        "parentSlug": cat.parent.slug if cat.parent is not None else None,
+                    }
+                    for cat in categories
+                ],
+                "capsules": [cap.to_dict() for cap in capsules],
+            }
+        ),
+        200,
+    )
+
+
 @admin_products_bp.get("/products")
 @admin_required
 def list_admin_products():
@@ -218,8 +265,11 @@ def list_admin_products():
     else:
         query = query.order_by(Product.id.desc())
 
-    products = query.all()
-    return jsonify({"products": [p.to_dict() for p in products], "total": len(products)}), 200
+    try:
+        products, meta = paginate_query(query, request.args)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"products": [p.to_dict() for p in products], **meta}), 200
 
 
 @admin_products_bp.post("/products")
