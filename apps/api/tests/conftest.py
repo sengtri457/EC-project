@@ -2,10 +2,12 @@ import os
 import pytest
 from app import create_app
 from app.extensions import db as _db
+from app.routes import admin_auth
 
 
 @pytest.fixture()
 def app():
+    admin_auth._LOGIN_ATTEMPTS.clear()
     test_db_url = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
     application = create_app(
         {
@@ -26,6 +28,7 @@ def app():
         yield application
         _db.session.remove()
         _db.drop_all()
+    admin_auth._LOGIN_ATTEMPTS.clear()
 
 
 @pytest.fixture()

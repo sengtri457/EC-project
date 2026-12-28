@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from dotenv import load_dotenv
 from flask import Flask
@@ -15,6 +16,18 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config.from_mapping(build_config())
     if test_config:
         app.config.update(test_config)
+
+    if (
+        os.getenv("FLASK_ENV") == "production"
+        and not app.config.get("TESTING", False)
+        and app.config.get("SECRET_KEY")
+        in (
+            "",
+            "dev-secret-change-me",
+            "change-me-in-production-clothes-shop",
+        )
+    ):
+        raise RuntimeError("SECRET_KEY must be set to a strong value in production.")
 
     db.init_app(app)
     migrate.init_app(app, db)

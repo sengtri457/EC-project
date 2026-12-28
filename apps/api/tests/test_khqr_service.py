@@ -1,6 +1,7 @@
 import hashlib
 from decimal import Decimal
 import pytest
+import requests
 from app.services import khqr as khqr_service
 from app.services.khqr import (
     check_bakong_payment,
@@ -176,3 +177,23 @@ def test_check_bakong_payment_supports_custom_base_url(monkeypatch):
         "https://relay.example.com/v1",
         "https://relay.example.com/v1",
     ]
+
+
+def test_check_bakong_payment_catches_network_errors(monkeypatch):
+    class FailingKHQR:
+        def __init__(self, bakong_token=None, base_url=None, token=None):
+            pass
+
+        def check_payment(self, md5_hash):
+            raise requests.Timeout("Bakong API timed out")
+
+    monkeypatch.setattr(khqr_service, "KHQR", FailingKHQR)
+    result = check_bakong_payment(
+        "d" * 32,
+        api_base_url="https://api-bakong.nbc.gov.kh",
+        api_token="test-token",
+    )
+    assert result["configured"] is True
+    assert result["paid"] is False
+    assert result["status"] == "ERROR"
+    assert "timed out" in result["error"].lower()

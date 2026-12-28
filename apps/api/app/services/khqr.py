@@ -1,4 +1,5 @@
 from decimal import Decimal, InvalidOperation
+import requests
 from bakong_khqr import KHQR
 
 DEFAULT_BAKONG_API_BASE_URL = "https://api-bakong.nbc.gov.kh"
@@ -132,7 +133,7 @@ def check_bakong_payment(
 
     try:
         result = client.check_payment(md5_hash)
-    except ValueError as exc:
+    except (ValueError, requests.RequestException, RuntimeError) as exc:
         return {
             "configured": True,
             "paid": False,
