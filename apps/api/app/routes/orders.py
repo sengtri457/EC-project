@@ -1,3 +1,5 @@
+import re
+import secrets
 from datetime import datetime, timezone
 from flask import Blueprint, current_app, jsonify, request, session
 from app.extensions import db
@@ -35,6 +37,53 @@ def post_order():
             body["field"] = exc.field
         return jsonify(body), exc.status_code
     return jsonify(result), 201
+
+
+@orders_bp.post("/orders/lookup")
+def lookup_order():
+    expire_stale_khqr_orders()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Request body must be a JSON object."}), 400
+
+    order_code = str(payload.get("orderCode") or "").strip().upper()
+    contact = str(payload.get("contact") or "").strip()
+    if not order_code or not contact:
+        return (
+            jsonify(
+                {"error": "Order reference and email or phone are required."}
+            ),
+            400,
+        )
+
+    order = get_order_by_code(order_code)
+    matched = False
+    if order is not None:
+        if "@" in contact and order.recipient_email:
+            matched = secrets.compare_digest(
+                contact.lower(), order.recipient_email.strip().lower()
+            )
+        else:
+            contact_digits = re.sub(r"\D", "", contact)
+            stored_digits = re.sub(r"\D", "", order.recipient_phone or "")
+            if len(contact_digits) >= 7 and len(stored_digits) >= 7:
+                matched = secrets.compare_digest(contact_digits, stored_digits)
+
+    if order is None or not matched:
+        return (
+            jsonify(
+                {
+                    "error": "No matching order found. Please check your order reference and email or phone."
+                }
+            ),
+            404,
+        )
+
+    response = {"order": order.to_dict(), "receiptToken": order.receipt_token}
+    khqr = build_khqr_payload_for_order(order, current_app.config)
+    if khqr is not None:
+        response["khqr"] = khqr
+    return jsonify(response), 200
 
 
 @orders_bp.get("/orders/<string:order_code>")

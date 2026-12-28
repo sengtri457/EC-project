@@ -198,6 +198,16 @@ export async function getOrderByCode(
   );
 }
 
+export async function lookupOrder(
+  orderCode: string,
+  contact: string
+): Promise<CreateOrderResponse> {
+  return clientFetch<CreateOrderResponse>("/api/orders/lookup", {
+    method: "POST",
+    body: JSON.stringify({ orderCode, contact }),
+  });
+}
+
 export async function verifyKhqr(
   orderCode: string,
   token?: string
