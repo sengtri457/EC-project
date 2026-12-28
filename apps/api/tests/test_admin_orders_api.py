@@ -42,7 +42,7 @@ def test_admin_orders_list_detail_and_status_update(app, client, monkeypatch):
                 "shippingMethod": "phnom_penh_express",
                 "paymentMethod": "khqr",
             },
-            "items": [{"productId": 1, "quantity": 1}],
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
         },
     )
     second_resp = client.post(
@@ -57,7 +57,7 @@ def test_admin_orders_list_detail_and_status_update(app, client, monkeypatch):
                 "shippingMethod": "provincial",
                 "paymentMethod": "cod",
             },
-            "items": [{"productId": 3, "quantity": 2}],
+            "items": [{"productId": 3, "quantity": 2, "size": "M"}],
         },
     )
     assert first_resp.status_code == 201
@@ -141,7 +141,7 @@ def test_admin_order_status_state_machine_restocks_and_syncs_payment(
                 "shippingMethod": "phnom_penh_express",
                 "paymentMethod": "khqr",
             },
-            "items": [{"productId": 1, "quantity": 2}],
+            "items": [{"productId": 1, "quantity": 2, "size": "M"}],
         },
     )
     assert khqr_resp.status_code == 201
@@ -187,7 +187,7 @@ def test_admin_order_status_state_machine_restocks_and_syncs_payment(
                 "shippingMethod": "phnom_penh_standard",
                 "paymentMethod": "khqr",
             },
-            "items": [{"productId": 1, "quantity": 1}],
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
         },
     )
     assert paid_order_resp.status_code == 201
@@ -227,7 +227,7 @@ def test_admin_order_status_state_machine_restocks_and_syncs_payment(
                 "shippingMethod": "provincial",
                 "paymentMethod": "cod",
             },
-            "items": [{"productId": 3, "quantity": 1}],
+            "items": [{"productId": 3, "quantity": 1, "size": "M"}],
         },
     )
     assert cod_resp.status_code == 201

@@ -153,7 +153,7 @@ def test_admin_delete_product_preserves_order_item_history(app, client, monkeypa
                 "shippingMethod": "phnom_penh_express",
                 "paymentMethod": "cod",
             },
-            "items": [{"productId": 1, "quantity": 1}],
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
         },
     )
     assert order_resp.status_code == 201
@@ -172,3 +172,48 @@ def test_admin_delete_product_preserves_order_item_history(app, client, monkeypa
     assert item["title"] == "Raw Denim Jacket"
     assert item["price"] == 220.0
     assert item["productId"] == 0
+
+
+def test_admin_product_size_stock_distribution_and_explicit_update(
+    app, client, monkeypatch
+):
+    _seed_and_login(client, monkeypatch)
+
+    created = client.post(
+        "/api/admin/products",
+        json={
+            "name": "Boxy Cotton Tee",
+            "description": "Heavyweight jersey tee.",
+            "price": 32,
+            "stock": 12,
+            "image_url": "/collection/boxy-tee.webp",
+            "status": "active",
+            "sizes": ["S", "M", "L"],
+        },
+    )
+    assert created.status_code == 201
+    product = created.get_json()["product"]
+    assert product["sizeStock"] == {"S": 4, "M": 4, "L": 4}
+    assert product["stock"] == 12
+
+    updated = client.put(
+        f"/api/admin/products/{product['id']}",
+        json={
+            "sizes": ["S", "M", "L"],
+            "sizeStock": {"S": 2, "M": 5, "L": 3},
+        },
+    )
+    assert updated.status_code == 200
+    u_prod = updated.get_json()["product"]
+    assert u_prod["sizeStock"] == {"S": 2, "M": 5, "L": 3}
+    assert u_prod["stock"] == 10
+
+    redistributed = client.put(
+        f"/api/admin/products/{product['id']}",
+        json={"stock": 7},
+    )
+    assert redistributed.status_code == 200
+    r_prod = redistributed.get_json()["product"]
+    assert r_prod["stock"] == 7
+    assert sum(r_prod["sizeStock"].values()) == 7
+    assert r_prod["sizeStock"] == {"S": 3, "M": 2, "L": 2}

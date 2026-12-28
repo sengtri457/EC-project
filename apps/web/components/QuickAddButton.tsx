@@ -1,8 +1,10 @@
 "use client";
 
 import type { MouseEvent } from "react";
+import Link from "next/link";
 import type { Product } from "@/types";
 import { useCart } from "@/context/CartContext";
+import { getCartLineKey } from "@/lib/cartKey";
 
 interface QuickAddButtonProps {
   product: Product;
@@ -17,10 +19,35 @@ export default function QuickAddButton({
 }: QuickAddButtonProps) {
   const { addItem, items } = useCart();
 
-  const isOutOfStock = product.stock <= 0;
+  const sizes = product.sizes || [];
+  const hasMultipleSizes = sizes.length > 1;
+  const singleSize = sizes.length === 1 ? sizes[0] : undefined;
+  const singleMaxStock = singleSize
+    ? (product.sizeStock?.[singleSize] ?? product.stock)
+    : product.stock;
+
+  const isOutOfStock = product.stock <= 0 || (!hasMultipleSizes && singleMaxStock <= 0);
+  const sizeClasses = compact
+    ? "px-2.5 py-1.5 text-[10px]"
+    : "px-4 py-2 text-[11px]";
+
+  if (!isOutOfStock && hasMultipleSizes) {
+    return (
+      <Link
+        href={`/products/${product.id}`}
+        onClick={(event) => event.stopPropagation()}
+        className={`inline-flex items-center justify-center border border-ink bg-paper text-ink font-mono uppercase tracking-wider transition-colors hover:bg-ink hover:text-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red whitespace-nowrap ${sizeClasses} ${className}`}
+      >
+        Select Size
+      </Link>
+    );
+  }
+
+  const lineKey = getCartLineKey(product.id, singleSize);
   const inCart =
-    items.find((item) => item.productId === product.id)?.quantity || 0;
-  const remaining = Math.max(0, product.stock - inCart);
+    items.find((item) => getCartLineKey(item.productId, item.size) === lineKey)
+      ?.quantity || 0;
+  const remaining = Math.max(0, singleMaxStock - inCart);
   const disabled = isOutOfStock || remaining <= 0;
 
   const label = isOutOfStock
@@ -39,16 +66,13 @@ export default function QuickAddButton({
         title: product.title,
         price: product.price,
         thumbnail: product.thumbnail,
-        maxStock: product.stock,
+        size: singleSize,
+        maxStock: singleMaxStock,
       },
       1,
-      product.stock
+      singleMaxStock
     );
   };
-
-  const sizeClasses = compact
-    ? "px-2.5 py-1.5 text-[10px]"
-    : "px-4 py-2 text-[11px]";
 
   return (
     <button

@@ -46,6 +46,7 @@ export type Product = {
 
   fabric?: string;
   sizes?: string[];
+  sizeStock?: Record<string, number>;
   imageWidth?: number;
   imageHeight?: number;
   capsuleId?: string | null;
@@ -58,6 +59,7 @@ export type CartItem = {
   title: string;
   price: number;
   thumbnail: string;
+  size?: string;
   quantity: number;
   selected?: boolean;
   maxStock?: number;
@@ -197,7 +199,7 @@ export type CreateOrderPayload = {
     shippingMethod: ShippingMethod;
     paymentMethod: PaymentMethod;
   };
-  items: { productId: number; quantity: number }[];
+  items: { productId: number; quantity: number; size?: string }[];
   currency?: "USD" | "KHR";
 };
 
@@ -229,6 +231,7 @@ export type AdminProductPayload = {
   subcategory?: string;
   fabric?: string;
   sizes?: string[];
+  sizeStock?: Record<string, number>;
   capsuleId?: string | null;
 };
 

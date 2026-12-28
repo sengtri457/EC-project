@@ -332,7 +332,14 @@ export default function AdminOrderDetailPage() {
                             )}
                           </div>
                           <div>
-                            <p className="font-medium text-ink">{item.title}</p>
+                            <p className="font-medium text-ink">
+                              {item.title}
+                              {item.size && (
+                                <span className="ml-2 inline-block border border-border bg-surface px-1.5 py-0.5 text-[10px] font-mono uppercase text-ink-soft">
+                                  Size: {item.size}
+                                </span>
+                              )}
+                            </p>
                             <p className="text-[11px] font-mono text-ink-soft">
                               Product ID: #{item.productId}
                             </p>

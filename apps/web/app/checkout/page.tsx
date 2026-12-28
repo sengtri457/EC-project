@@ -4,6 +4,7 @@ import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
+import { getCartLineKey } from "@/lib/cartKey";
 import { useAuth, DEMO_USERS } from "@/context/AuthContext";
 import type { KhqrPayload, Order, ShippingMethod } from "@/types";
 import {
@@ -239,6 +240,7 @@ export default function CheckoutPage() {
         items: items.map((item) => ({
           productId: item.productId,
           quantity: item.quantity,
+          size: item.size,
         })),
         currency: "USD",
       });
@@ -1000,7 +1002,7 @@ export default function CheckoutPage() {
             <div className="divide-y divide-border/60 max-h-64 overflow-y-auto pr-1">
               {items.map((item) => (
                 <div
-                  key={item.productId}
+                  key={getCartLineKey(item.productId, item.size)}
                   className="py-2.5 flex justify-between items-center text-xs"
                 >
                   <div>
@@ -1008,7 +1010,7 @@ export default function CheckoutPage() {
                       {item.title}
                     </h4>
                     <span className="text-[11px] font-mono text-ink-soft">
-                      Qty: {item.quantity} × ${item.price.toFixed(2)}
+                      {item.size ? `Size: ${item.size} · ` : ""}Qty: {item.quantity} × ${item.price.toFixed(2)}
                     </span>
                   </div>
                   <span className="font-mono font-semibold text-ink">

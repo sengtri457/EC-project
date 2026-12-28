@@ -2,6 +2,13 @@ from datetime import datetime, timezone
 from app.extensions import db
 
 
+def distribute_stock_across_sizes(total_stock: int, count: int) -> list[int]:
+    if count <= 0:
+        return []
+    base, remainder = divmod(max(0, total_stock), count)
+    return [base + (1 if idx < remainder else 0) for idx in range(count)]
+
+
 class Product(db.Model):
     __tablename__ = "products"
     __table_args__ = (
@@ -93,6 +100,7 @@ class Product(db.Model):
             "subcategory": subcategory,
             "fabric": self.fabric,
             "sizes": [row.size_label for row in self.size_rows],
+            "sizeStock": {row.size_label: row.stock for row in self.size_rows},
             "imageWidth": self.image_width,
             "imageHeight": self.image_height,
             "capsuleId": self.capsule.slug if self.capsule is not None else None,
@@ -110,6 +118,9 @@ class ProductSize(db.Model):
         db.CheckConstraint(
             "sort_order >= 0", name="ck_product_sizes_sort_order_non_negative"
         ),
+        db.CheckConstraint(
+            "stock >= 0", name="ck_product_sizes_stock_non_negative"
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -120,6 +131,7 @@ class ProductSize(db.Model):
         index=True,
     )
     size_label = db.Column(db.String(20), nullable=False)
+    stock = db.Column(db.Integer, nullable=False, default=0)
     sort_order = db.Column(db.Integer, nullable=False, default=0)
 
     product = db.relationship("Product", back_populates="size_rows")
@@ -129,5 +141,6 @@ class ProductSize(db.Model):
             "id": self.id,
             "productId": self.product_id,
             "sizeLabel": self.size_label,
+            "stock": self.stock,
             "sortOrder": self.sort_order,
         }

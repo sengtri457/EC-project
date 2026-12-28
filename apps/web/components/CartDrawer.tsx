@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { toKhr } from "@/lib/cambodiaLocations";
+import { getCartLineKey } from "@/lib/cartKey";
 
 export default function CartDrawer() {
   const {
@@ -109,9 +110,10 @@ export default function CartDrawer() {
           ) : (
             items.map((item) => {
               const isSelected = item.selected !== false;
+              const lineKey = getCartLineKey(item.productId, item.size);
               return (
                 <div
-                  key={item.productId}
+                  key={lineKey}
                   className={`flex items-start gap-3 py-4 transition-opacity ${
                     isSelected ? "opacity-100" : "opacity-60"
                   }`}
@@ -124,9 +126,9 @@ export default function CartDrawer() {
                     <input
                       type="checkbox"
                       checked={isSelected}
-                      onChange={() => toggleSelectItem(item.productId)}
+                      onChange={() => toggleSelectItem(item.productId, item.size)}
                       className="h-4 w-4 rounded-none accent-ink cursor-pointer"
-                      aria-label={`Select ${item.title}`}
+                      aria-label={`Select ${item.title}${item.size ? ` size ${item.size}` : ""}`}
                     />
                   </label>
 
@@ -144,10 +146,10 @@ export default function CartDrawer() {
                       <div className="flex justify-between items-start gap-2">
                         <h4 className="text-xs font-medium text-ink line-clamp-1">{item.title}</h4>
                         <button
-                          onClick={() => removeItem(item.productId)}
+                          onClick={() => removeItem(item.productId, item.size)}
                           className="text-ink-soft hover:text-ctrl-red transition-colors cursor-pointer p-0.5"
                           title="Remove piece"
-                          aria-label={`Remove ${item.title}`}
+                          aria-label={`Remove ${item.title}${item.size ? ` size ${item.size}` : ""}`}
                         >
                           <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -158,6 +160,11 @@ export default function CartDrawer() {
                         <span className="font-mono text-xs text-ink-soft">
                           ${item.price.toFixed(2)}
                         </span>
+                        {item.size && (
+                          <span className="text-[10px] font-mono uppercase bg-canvas px-1.5 py-0.5 text-ink border border-border">
+                            Size: {item.size}
+                          </span>
+                        )}
                         {!isSelected && (
                           <span className="text-[9px] font-mono uppercase bg-backdrop px-1 text-ink-soft border border-border">
                             Unselected
@@ -170,7 +177,9 @@ export default function CartDrawer() {
                       <div className="flex items-center border border-border bg-paper">
                         <button
                           type="button"
-                          onClick={() => updateQty(item.productId, item.quantity - 1)}
+                          onClick={() =>
+                            updateQty(item.productId, item.quantity - 1, item.maxStock, item.size)
+                          }
                           className="h-7 w-7 flex items-center justify-center text-xs text-ink hover:bg-canvas transition-colors cursor-pointer"
                           aria-label="Decrease quantity"
                         >
@@ -181,7 +190,9 @@ export default function CartDrawer() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => updateQty(item.productId, item.quantity + 1)}
+                          onClick={() =>
+                            updateQty(item.productId, item.quantity + 1, item.maxStock, item.size)
+                          }
                           disabled={
                             item.maxStock !== undefined &&
                             item.quantity >= item.maxStock

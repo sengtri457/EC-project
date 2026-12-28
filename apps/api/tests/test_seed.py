@@ -26,6 +26,11 @@ def test_seed_database_populates_normalized_tables_and_is_idempotent(app, monkey
     products = db.session.query(Product).all()
     assert all(p.status == "active" for p in products)
     assert max(p.id for p in products) == 45
+    assert all(
+        sum(row.stock for row in p.size_rows) == p.stock
+        for p in products
+        if p.size_rows
+    )
 
     jacket = db.session.get(Product, 1).to_dict()
     assert jacket["slug"] == "raw-denim-jacket"

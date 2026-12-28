@@ -11,176 +11,10 @@ import React, {
   ReactNode,
 } from "react";
 import type { CartItem } from "@/types";
+import { cartReducer } from "@/lib/cartReducer";
 import { getStorageItem, setStorageItem } from "@/lib/storage";
 
 const CART_STORAGE_KEY = "cart";
-
-type CartState = {
-  items: CartItem[];
-  isLoaded: boolean;
-};
-
-type CartAction =
-  | { type: "LOAD"; payload: CartItem[] }
-  | {
-      type: "ADD";
-      payload: {
-        item: Omit<CartItem, "quantity">;
-        quantity: number;
-        maxStock?: number;
-      };
-    }
-  | {
-      type: "UPDATE_QTY";
-      payload: { productId: number; quantity: number; maxStock?: number };
-    }
-  | { type: "REMOVE"; payload: { productId: number } }
-  | { type: "TOGGLE_SELECT"; payload: { productId: number } }
-  | { type: "SET_SELECT"; payload: { productId: number; selected: boolean } }
-  | { type: "TOGGLE_SELECT_ALL"; payload: { selected?: boolean } }
-  | { type: "REMOVE_SELECTED" }
-  | { type: "CLEAR" };
-
-function cartReducer(state: CartState, action: CartAction): CartState {
-  switch (action.type) {
-    case "LOAD":
-      return {
-        ...state,
-        items: action.payload.map((item) => ({
-          ...item,
-          selected: item.selected ?? true,
-        })),
-        isLoaded: true,
-      };
-
-    case "ADD": {
-      const { item, quantity, maxStock } = action.payload;
-      const effectiveMax = maxStock ?? item.maxStock;
-      const existingIndex = state.items.findIndex(
-        (i) => i.productId === item.productId
-      );
-
-      if (existingIndex > -1) {
-        const existing = state.items[existingIndex];
-        const cap = effectiveMax ?? existing.maxStock;
-        let newQty = existing.quantity + quantity;
-        if (cap !== undefined && newQty > cap) {
-          newQty = cap;
-        }
-
-        const nextItems = [...state.items];
-        nextItems[existingIndex] = {
-          ...existing,
-          price: item.price,
-          title: item.title,
-          thumbnail: item.thumbnail,
-          maxStock: cap,
-          quantity: newQty,
-          selected: true,
-        };
-        return { ...state, items: nextItems };
-      }
-
-      let initialQty = quantity;
-      if (effectiveMax !== undefined && initialQty > effectiveMax) {
-        initialQty = effectiveMax;
-      }
-
-      return {
-        ...state,
-        items: [
-          ...state.items,
-          {
-            productId: item.productId,
-            title: item.title,
-            price: item.price,
-            thumbnail: item.thumbnail,
-            quantity: initialQty,
-            selected: true,
-            maxStock: effectiveMax,
-          },
-        ],
-      };
-    }
-
-    case "UPDATE_QTY": {
-      const { productId, quantity, maxStock } = action.payload;
-      if (quantity <= 0) {
-        return {
-          ...state,
-          items: state.items.filter((i) => i.productId !== productId),
-        };
-      }
-
-      return {
-        ...state,
-        items: state.items.map((item) => {
-          if (item.productId !== productId) return item;
-          const cap = maxStock ?? item.maxStock;
-          const validQty = cap !== undefined && quantity > cap ? cap : quantity;
-          return { ...item, quantity: validQty, maxStock: cap };
-        }),
-      };
-    }
-
-    case "REMOVE":
-      return {
-        ...state,
-        items: state.items.filter((i) => i.productId !== action.payload.productId),
-      };
-
-    case "TOGGLE_SELECT":
-      return {
-        ...state,
-        items: state.items.map((item) =>
-          item.productId === action.payload.productId
-            ? { ...item, selected: item.selected === false ? true : false }
-            : item
-        ),
-      };
-
-    case "SET_SELECT":
-      return {
-        ...state,
-        items: state.items.map((item) =>
-          item.productId === action.payload.productId
-            ? { ...item, selected: action.payload.selected }
-            : item
-        ),
-      };
-
-    case "TOGGLE_SELECT_ALL": {
-      const areAllSelected =
-        state.items.length > 0 && state.items.every((i) => i.selected !== false);
-      const targetState =
-        action.payload.selected !== undefined
-          ? action.payload.selected
-          : !areAllSelected;
-      return {
-        ...state,
-        items: state.items.map((item) => ({
-          ...item,
-          selected: targetState,
-        })),
-      };
-    }
-
-    case "REMOVE_SELECTED":
-      return {
-        ...state,
-        items: state.items.filter((item) => item.selected === false),
-      };
-
-    case "CLEAR":
-      return {
-        ...state,
-        items: [],
-      };
-
-    default:
-      return state;
-  }
-}
 
 interface CartContextType {
   items: CartItem[];
@@ -191,11 +25,16 @@ interface CartContextType {
     maxStock?: number,
     showDrawer?: boolean
   ) => void;
-  removeItem: (productId: number) => void;
-  updateQty: (productId: number, quantity: number, maxStock?: number) => void;
+  removeItem: (productId: number, size?: string) => void;
+  updateQty: (
+    productId: number,
+    quantity: number,
+    maxStock?: number,
+    size?: string
+  ) => void;
   clearCart: () => void;
-  toggleSelectItem: (productId: number) => void;
-  setItemSelected: (productId: number, selected: boolean) => void;
+  toggleSelectItem: (productId: number, size?: string) => void;
+  setItemSelected: (productId: number, selected: boolean, size?: string) => void;
   toggleSelectAll: (selected?: boolean) => void;
   removeSelectedItems: () => void;
   selectedItems: CartItem[];
@@ -276,7 +115,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
         type: "ADD",
         payload: { item, quantity, maxStock },
       });
-      showToast(`Added "${item.title}" to your bag.`);
+      const sizeLabel = item.size ? ` (Size ${item.size})` : "";
+      showToast(`Added "${item.title}"${sizeLabel} to your bag.`);
       if (showDrawer) {
         setIsDrawerOpen(true);
       }
@@ -284,13 +124,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [showToast]
   );
 
-  const removeItem = useCallback((productId: number) => {
-    dispatch({ type: "REMOVE", payload: { productId } });
+  const removeItem = useCallback((productId: number, size?: string) => {
+    dispatch({ type: "REMOVE", payload: { productId, size } });
   }, []);
 
   const updateQty = useCallback(
-    (productId: number, quantity: number, maxStock?: number) => {
-      dispatch({ type: "UPDATE_QTY", payload: { productId, quantity, maxStock } });
+    (productId: number, quantity: number, maxStock?: number, size?: string) => {
+      dispatch({
+        type: "UPDATE_QTY",
+        payload: { productId, quantity, maxStock, size },
+      });
     },
     []
   );
@@ -299,13 +142,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
     dispatch({ type: "CLEAR" });
   }, []);
 
-  const toggleSelectItem = useCallback((productId: number) => {
-    dispatch({ type: "TOGGLE_SELECT", payload: { productId } });
+  const toggleSelectItem = useCallback((productId: number, size?: string) => {
+    dispatch({ type: "TOGGLE_SELECT", payload: { productId, size } });
   }, []);
 
-  const setItemSelected = useCallback((productId: number, selected: boolean) => {
-    dispatch({ type: "SET_SELECT", payload: { productId, selected } });
-  }, []);
+  const setItemSelected = useCallback(
+    (productId: number, selected: boolean, size?: string) => {
+      dispatch({ type: "SET_SELECT", payload: { productId, selected, size } });
+    },
+    []
+  );
 
   const toggleSelectAll = useCallback((selected?: boolean) => {
     dispatch({ type: "TOGGLE_SELECT_ALL", payload: { selected } });
