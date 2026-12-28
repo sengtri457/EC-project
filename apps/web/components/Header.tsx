@@ -29,6 +29,7 @@ export default function Header() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchOverlayRef = useRef<HTMLDivElement>(null);
+  const currencyRef = useRef<HTMLDivElement>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -51,6 +52,12 @@ export default function Header() {
       if (e.key === "Escape" && isSearchOpen) {
         setIsSearchOpen(false);
       }
+      if (e.key === "Escape" && isMobileMenuOpen) {
+        setIsMobileMenuOpen(false);
+      }
+      if (e.key === "Escape" && isCurrencyOpen) {
+        setIsCurrencyOpen(false);
+      }
     };
 
     const handleClickOutside = (e: MouseEvent) => {
@@ -61,6 +68,13 @@ export default function Header() {
       ) {
         setIsSearchOpen(false);
       }
+      if (
+        isCurrencyOpen &&
+        currencyRef.current &&
+        !currencyRef.current.contains(e.target as Node)
+      ) {
+        setIsCurrencyOpen(false);
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
@@ -69,7 +83,18 @@ export default function Header() {
       window.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [isSearchOpen]);
+  }, [isSearchOpen, isMobileMenuOpen, isCurrencyOpen]);
+
+  useEffect(() => {
+    if (isMobileMenuOpen) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [isMobileMenuOpen]);
 
   useEffect(() => {
     return () => {
@@ -125,7 +150,7 @@ export default function Header() {
   return (
     <>
       {/* Editorial Announcement Bar */}
-      <div className="bg-ink px-4 py-1.5 text-center text-[11px] font-mono tracking-widest uppercase text-paper/85 border-b border-paper/10 flex items-center justify-between sm:justify-center relative">
+      <div className="bg-ink px-4 py-1.5 text-center text-[11px] font-mono tracking-widest uppercase text-paper/85 border-b border-paper/10 flex items-center justify-between sm:justify-center relative z-50">
         <div className="mx-auto flex items-center gap-2">
           <span>Free Phnom Penh Delivery Over $30</span>
           <span className="hidden sm:inline text-ctrl-red">/</span>
@@ -135,7 +160,7 @@ export default function Header() {
         </div>
 
         {/* Currency Switcher in top bar */}
-        <div className="hidden lg:flex items-center gap-1 text-[10px] font-mono text-paper/70 absolute right-6">
+        <div ref={currencyRef} className="hidden lg:flex items-center gap-1 text-[10px] font-mono text-paper/70 absolute right-6">
           <div className="relative">
             <button
               type="button"
@@ -151,11 +176,12 @@ export default function Header() {
                 {["USD ($)", "EUR (€)", "GBP (£)"].map((curr) => (
                   <button
                     key={curr}
+                    type="button"
                     onClick={() => {
                       setCurrency(curr);
                       setIsCurrencyOpen(false);
                     }}
-                    className={`block w-full text-left px-3 py-1 hover:bg-canvas transition-colors ${
+                    className={`block w-full text-left px-3 py-1 hover:bg-canvas transition-colors cursor-pointer ${
                       currency === curr ? "font-bold text-ctrl-red" : ""
                     }`}
                   >
@@ -170,7 +196,7 @@ export default function Header() {
 
       {/* Main Header */}
       <header
-        className="sticky top-0 z-40 w-full border-b border-border bg-backdrop/95 backdrop-blur-md relative"
+        className="sticky top-0 z-40 w-full border-b border-border bg-backdrop/95 backdrop-blur-md"
         onMouseLeave={handleMouseLeave}
       >
         {/* Full-Width Luxury Search Overlay */}
@@ -672,18 +698,14 @@ export default function Header() {
                           Handcrafted raw denim jackets paired with waffle
                           thermal layers. Designed for understated poise.
                         </p>
-                        <button
-                          onClick={() => {
-                            setActiveMenu(null);
-                            const elem = document.getElementById("pieces");
-                            if (elem)
-                              elem.scrollIntoView({ behavior: "smooth" });
-                          }}
-                          className="type-label inline-flex items-center gap-1.5 text-xs text-ink hover:text-ctrl-red font-semibold pt-1"
+                        <Link
+                          href="/#pieces"
+                          onClick={() => setActiveMenu(null)}
+                          className="type-label inline-flex items-center gap-1.5 text-xs text-ink hover:text-ctrl-red font-semibold pt-1 cursor-pointer"
                         >
                           <span>Explore Autumn Lookbook</span>
                           <span>&rarr;</span>
-                        </button>
+                        </Link>
                       </div>
 
                       <div className="relative h-28 w-24 shrink-0 overflow-hidden border border-border bg-paper">
@@ -828,18 +850,14 @@ export default function Header() {
                           Natural European linen and chemical-free dyes.
                           Silhouettes tailored to drape naturally day-to-night.
                         </p>
-                        <button
-                          onClick={() => {
-                            setActiveMenu(null);
-                            const elem = document.getElementById("pieces");
-                            if (elem)
-                              elem.scrollIntoView({ behavior: "smooth" });
-                          }}
-                          className="type-label inline-flex items-center gap-1.5 text-xs text-ink hover:text-ctrl-red font-semibold pt-1"
+                        <Link
+                          href="/#pieces"
+                          onClick={() => setActiveMenu(null)}
+                          className="type-label inline-flex items-center gap-1.5 text-xs text-ink hover:text-ctrl-red font-semibold pt-1 cursor-pointer"
                         >
                           <span>Discover Capsule Pieces</span>
                           <span>&rarr;</span>
-                        </button>
+                        </Link>
                       </div>
 
                       <div className="relative h-28 w-24 shrink-0 overflow-hidden border border-border bg-paper">
@@ -978,274 +996,277 @@ export default function Header() {
             </div>
           </div>
         )}
+      </header>
 
-        {/* =========================================================================
-            MOBILE OFF-CANVAS SLIDE-OVER DRAWER
-        ========================================================================= */}
-        {isMobileMenuOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden">
-            {/* Backdrop */}
-            <div
-              className="fixed inset-0 bg-ink/50 backdrop-blur-sm transition-opacity"
-              onClick={() => setIsMobileMenuOpen(false)}
-            />
+      {/* Mobile off-canvas slide-over drawer kept outside header to avoid backdrop-filter containing block */}
+      {isMobileMenuOpen && (
+        <div className="fixed inset-0 z-[60] lg:hidden">
+          <div
+            className="fixed inset-0 bg-ink/50 backdrop-blur-sm transition-opacity"
+            onClick={() => setIsMobileMenuOpen(false)}
+          />
 
-            {/* Off-Canvas Slide Panel */}
-            <div className="fixed inset-y-0 left-0 h-[100dvh] w-full max-w-xs bg-paper shadow-2xl flex flex-col z-10 border-r border-border">
-              {/* Drawer Top */}
-              <div className="flex items-center justify-between p-4 border-b border-border bg-canvas/40">
-                <div className="flex items-center gap-2">
-                  <div className="relative h-6 w-8">
-                    <Image
-                      src="/images/logoDevs.png"
-                      alt="Clothes Logo"
-                      fill
-                      sizes="32px"
-                      className="object-contain"
-                    />
-                  </div>
-                  <span className="type-display text-lg font-semibold text-ink">
-                    Clothes™
-                  </span>
-                </div>
-                <button
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className="p-1 text-ink-soft hover:text-ink text-base cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {/* Drawer Search */}
-              <div className="p-4 border-b border-border">
-                <form
-                  onSubmit={handleSearchSubmit}
-                  className="flex items-center border border-border bg-canvas/30 rounded px-3 py-1.5"
-                >
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search catalog..."
-                    className="w-full text-xs text-ink placeholder:text-placeholder focus:outline-none bg-transparent"
+          <div className="fixed inset-y-0 left-0 h-[100dvh] w-full max-w-xs bg-paper shadow-2xl flex flex-col z-10 border-r border-border">
+            <div className="flex items-center justify-between p-4 border-b border-border bg-canvas/40">
+              <div className="flex items-center gap-2">
+                <div className="relative h-6 w-8">
+                  <Image
+                    src="/images/logoDevs.png"
+                    alt="Clothes Logo"
+                    fill
+                    sizes="32px"
+                    className="object-contain"
                   />
-                  <button
-                    type="submit"
-                    className="text-xs font-mono text-ink-soft"
-                  >
-                    ↵
-                  </button>
-                </form>
+                </div>
+                <span className="type-display text-lg font-semibold text-ink">
+                  Clothes™
+                </span>
               </div>
+              <button
+                type="button"
+                aria-label="Close navigation menu"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="p-1 text-ink-soft hover:text-ink text-base cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
 
-              {/* Drawer Navigation Links */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                {/* 1. New In */}
-                <Link
-                  href="/#pieces"
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className="flex items-center justify-between py-2 text-xs font-semibold uppercase tracking-wider text-ink border-b border-border"
-                >
-                  <span className="flex items-center gap-2">
-                    <span className="h-1.5 w-1.5 rounded-full bg-ctrl-red" />
-                    Autumn Capsule
-                  </span>
-                  <span className="text-[10px] text-ctrl-red font-mono">
-                    NEW
-                  </span>
-                </Link>
-
-                {/* 2. Men Accordion */}
-                <div className="border-b border-border pb-3">
-                  <button
-                    onClick={() =>
-                      setMobileAccordion(
-                        mobileAccordion === "men" ? null : "men",
-                      )
-                    }
-                    className="flex w-full items-center justify-between py-2 text-xs font-semibold uppercase tracking-wider text-ink"
-                  >
-                    <span>Men</span>
-                    <span className="text-xs">
-                      {mobileAccordion === "men" ? "−" : "+"}
-                    </span>
-                  </button>
-                  {mobileAccordion === "men" && (
-                    <div className="pl-3 pt-2 space-y-2 text-xs text-ink-soft">
-                      <button
-                        onClick={() =>
-                          navigateFilter({
-                            audience: "men",
-                            subcategory: "tshirt",
-                          })
-                        }
-                        className="block text-left py-1 hover:text-ink"
-                      >
-                        Long-Staple Tees
-                      </button>
-                      <button
-                        onClick={() =>
-                          navigateFilter({
-                            audience: "men",
-                            subcategory: "sweater",
-                          })
-                        }
-                        className="block text-left py-1 hover:text-ink"
-                      >
-                        Thermal Sweaters &amp; Knits
-                      </button>
-                      <button
-                        onClick={() =>
-                          navigateFilter({
-                            audience: "men",
-                            subcategory: "hoodies",
-                          })
-                        }
-                        className="block text-left py-1 hover:text-ink"
-                      >
-                        French Terry Hoodies
-                      </button>
-                      <button
-                        onClick={() => navigateFilter({ audience: "men" })}
-                        className="block text-left py-1 font-semibold text-ctrl-red"
-                      >
-                        All Men&apos;s Silhouettes &rarr;
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. Women Accordion */}
-                <div className="border-b border-border pb-3">
-                  <button
-                    onClick={() =>
-                      setMobileAccordion(
-                        mobileAccordion === "women" ? null : "women",
-                      )
-                    }
-                    className="flex w-full items-center justify-between py-2 text-xs font-semibold uppercase tracking-wider text-ink"
-                  >
-                    <span>Women</span>
-                    <span className="text-xs">
-                      {mobileAccordion === "women" ? "−" : "+"}
-                    </span>
-                  </button>
-                  {mobileAccordion === "women" && (
-                    <div className="pl-3 pt-2 space-y-2 text-xs text-ink-soft">
-                      <button
-                        onClick={() =>
-                          navigateFilter({
-                            audience: "women",
-                            subcategory: "tshirt",
-                          })
-                        }
-                        className="block text-left py-1 hover:text-ink"
-                      >
-                        Organic Cotton Tops
-                      </button>
-                      <button
-                        onClick={() =>
-                          navigateFilter({
-                            audience: "women",
-                            subcategory: "sweater",
-                          })
-                        }
-                        className="block text-left py-1 hover:text-ink"
-                      >
-                        Fine-Knit Sweaters
-                      </button>
-                      <button
-                        onClick={() => navigateFilter({ audience: "women" })}
-                        className="block text-left py-1 font-semibold text-ctrl-red"
-                      >
-                        All Women&apos;s Silhouettes &rarr;
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* 4. Footwear Accordion */}
-                <div className="border-b border-border pb-3">
-                  <button
-                    onClick={() =>
-                      setMobileAccordion(
-                        mobileAccordion === "shoes" ? null : "shoes",
-                      )
-                    }
-                    className="flex w-full items-center justify-between py-2 text-xs font-semibold uppercase tracking-wider text-ink"
-                  >
-                    <span>Footwear</span>
-                    <span className="text-xs">
-                      {mobileAccordion === "shoes" ? "−" : "+"}
-                    </span>
-                  </button>
-                  {mobileAccordion === "shoes" && (
-                    <div className="pl-3 pt-2 space-y-2 text-xs text-ink-soft">
-                      <button
-                        onClick={() =>
-                          navigateFilter({
-                            dept: "shoes",
-                            subcategory: "lifestyle",
-                          })
-                        }
-                        className="block text-left py-1 hover:text-ink"
-                      >
-                        Lifestyle Classics
-                      </button>
-                      <button
-                        onClick={() =>
-                          navigateFilter({
-                            dept: "shoes",
-                            subcategory: "running",
-                          })
-                        }
-                        className="block text-left py-1 hover:text-ink"
-                      >
-                        Vintage Runners
-                      </button>
-                      <button
-                        onClick={() => navigateFilter({ dept: "shoes" })}
-                        className="block text-left py-1 font-semibold text-ctrl-red"
-                      >
-                        All Footwear &rarr;
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* 5. Editorial & Archive */}
-                <Link
-                  href="/#pieces"
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className="block py-2 text-xs font-semibold uppercase tracking-wider text-ink"
-                >
-                  Editorial Lookbook
-                </Link>
+            <div className="p-4 border-b border-border">
+              <form
+                onSubmit={handleSearchSubmit}
+                className="flex items-center border border-border bg-canvas/30 rounded px-3 py-1.5"
+              >
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search catalog..."
+                  className="w-full text-xs text-ink placeholder:text-placeholder focus:outline-none bg-transparent"
+                />
                 <button
-                  onClick={() => navigateFilter({ sort: "price-asc" })}
-                  className="flex items-center justify-between w-full py-2 text-xs font-semibold uppercase tracking-wider text-ink"
+                  type="submit"
+                  className="text-xs font-mono text-ink-soft cursor-pointer"
                 >
-                  <span>Archive Clearance</span>
-                  <span className="rounded bg-terracotta/10 px-1.5 py-0.5 text-[9px] font-mono text-terracotta">
-                    -30%
+                  ↵
+                </button>
+              </form>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              <Link
+                href="/#pieces"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="flex items-center justify-between py-2 text-xs font-semibold uppercase tracking-wider text-ink border-b border-border"
+              >
+                <span className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-ctrl-red" />
+                  Autumn Capsule
+                </span>
+                <span className="text-[10px] text-ctrl-red font-mono">
+                  NEW
+                </span>
+              </Link>
+
+              <div className="border-b border-border pb-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobileAccordion(
+                      mobileAccordion === "men" ? null : "men",
+                    )
+                  }
+                  className="flex w-full items-center justify-between py-2 text-xs font-semibold uppercase tracking-wider text-ink cursor-pointer"
+                >
+                  <span>Men</span>
+                  <span className="text-xs">
+                    {mobileAccordion === "men" ? "−" : "+"}
                   </span>
                 </button>
+                {mobileAccordion === "men" && (
+                  <div className="pl-3 pt-2 space-y-2 text-xs text-ink-soft">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateFilter({
+                          audience: "men",
+                          subcategory: "tshirt",
+                        })
+                      }
+                      className="block text-left py-1 hover:text-ink cursor-pointer"
+                    >
+                      Long-Staple Tees
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateFilter({
+                          audience: "men",
+                          subcategory: "sweater",
+                        })
+                      }
+                      className="block text-left py-1 hover:text-ink cursor-pointer"
+                    >
+                      Thermal Sweaters &amp; Knits
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateFilter({
+                          audience: "men",
+                          subcategory: "hoodies",
+                        })
+                      }
+                      className="block text-left py-1 hover:text-ink cursor-pointer"
+                    >
+                      French Terry Hoodies
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateFilter({ audience: "men" })}
+                      className="block text-left py-1 font-semibold text-ctrl-red cursor-pointer"
+                    >
+                      All Men&apos;s Silhouettes &rarr;
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {/* Drawer Bottom */}
-              <div className="p-4 border-t border-border bg-canvas/40 space-y-2 text-[11px] font-mono text-ink-soft">
-                <div className="flex items-center justify-between">
-                  <span>Currency:</span>
-                  <span className="font-semibold text-ink">{currency}</span>
-                </div>
-                <div>
-                  <span>Concierge: concierge@clothes.com</span>
-                </div>
+              <div className="border-b border-border pb-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobileAccordion(
+                      mobileAccordion === "women" ? null : "women",
+                    )
+                  }
+                  className="flex w-full items-center justify-between py-2 text-xs font-semibold uppercase tracking-wider text-ink cursor-pointer"
+                >
+                  <span>Women</span>
+                  <span className="text-xs">
+                    {mobileAccordion === "women" ? "−" : "+"}
+                  </span>
+                </button>
+                {mobileAccordion === "women" && (
+                  <div className="pl-3 pt-2 space-y-2 text-xs text-ink-soft">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateFilter({
+                          audience: "women",
+                          subcategory: "tshirt",
+                        })
+                      }
+                      className="block text-left py-1 hover:text-ink cursor-pointer"
+                    >
+                      Organic Cotton Tops
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateFilter({
+                          audience: "women",
+                          subcategory: "sweater",
+                        })
+                      }
+                      className="block text-left py-1 hover:text-ink cursor-pointer"
+                    >
+                      Fine-Knit Sweaters
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateFilter({ audience: "women" })}
+                      className="block text-left py-1 font-semibold text-ctrl-red cursor-pointer"
+                    >
+                      All Women&apos;s Silhouettes &rarr;
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-b border-border pb-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobileAccordion(
+                      mobileAccordion === "shoes" ? null : "shoes",
+                    )
+                  }
+                  className="flex w-full items-center justify-between py-2 text-xs font-semibold uppercase tracking-wider text-ink cursor-pointer"
+                >
+                  <span>Footwear</span>
+                  <span className="text-xs">
+                    {mobileAccordion === "shoes" ? "−" : "+"}
+                  </span>
+                </button>
+                {mobileAccordion === "shoes" && (
+                  <div className="pl-3 pt-2 space-y-2 text-xs text-ink-soft">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateFilter({
+                          dept: "shoes",
+                          subcategory: "lifestyle",
+                        })
+                      }
+                      className="block text-left py-1 hover:text-ink cursor-pointer"
+                    >
+                      Lifestyle Classics
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateFilter({
+                          dept: "shoes",
+                          subcategory: "running",
+                        })
+                      }
+                      className="block text-left py-1 hover:text-ink cursor-pointer"
+                    >
+                      Vintage Runners
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateFilter({ dept: "shoes" })}
+                      className="block text-left py-1 font-semibold text-ctrl-red cursor-pointer"
+                    >
+                      All Footwear &rarr;
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <Link
+                href="/#pieces"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="block py-2 text-xs font-semibold uppercase tracking-wider text-ink"
+              >
+                Editorial Lookbook
+              </Link>
+              <button
+                type="button"
+                onClick={() => navigateFilter({ sort: "price-asc" })}
+                className="flex items-center justify-between w-full py-2 text-xs font-semibold uppercase tracking-wider text-ink cursor-pointer"
+              >
+                <span>Archive Clearance</span>
+                <span className="rounded bg-terracotta/10 px-1.5 py-0.5 text-[9px] font-mono text-terracotta">
+                  -30%
+                </span>
+              </button>
+            </div>
+
+            <div className="p-4 border-t border-border bg-canvas/40 space-y-2 text-[11px] font-mono text-ink-soft">
+              <div className="flex items-center justify-between">
+                <span>Currency:</span>
+                <span className="font-semibold text-ink">{currency}</span>
+              </div>
+              <div>
+                <span>Concierge: concierge@clothes.com</span>
               </div>
             </div>
           </div>
-        )}
-      </header>
+        </div>
+      )}
     </>
   );
 }

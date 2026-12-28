@@ -3,15 +3,15 @@
 import { useCart } from "@/context/CartContext";
 
 export default function Toast() {
-  const { toastMessage, dismissToast } = useCart();
+  const { toastMessage, dismissToast, isDrawerOpen } = useCart();
 
-  if (!toastMessage) return null;
+  if (!toastMessage || isDrawerOpen) return null;
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-xs font-semibold text-white shadow-2xl transition-all duration-200"
+      className="fixed bottom-6 right-6 z-40 flex items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-xs font-semibold text-white shadow-2xl transition-all duration-200"
     >
       <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
         <svg
@@ -31,7 +31,7 @@ export default function Toast() {
       <button
         onClick={dismissToast}
         aria-label="Close notification"
-        className="ml-3 rounded-md p-1 text-neutral-400 hover:text-white transition-colors"
+        className="ml-3 rounded-md p-1 text-neutral-400 hover:text-white transition-colors cursor-pointer"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"

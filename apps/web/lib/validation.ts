@@ -55,7 +55,7 @@ export function validateCustomer(data: CheckoutFormState): {
   }
 
   if (data.paymentMethod === "card") {
-    const rawCard = (data.cardNumber || "").replace(/\s/g, "");
+    const rawCard = (data.cardNumber || "").replace(/[\s-]/g, "");
     if (!rawCard || rawCard.length < 13 || rawCard.length > 19) {
       errors.cardNumber = "Enter a valid card number (16 digits).";
     }

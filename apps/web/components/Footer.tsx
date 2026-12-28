@@ -145,7 +145,7 @@ export default function Footer() {
               </li>
               <li>
                 <Link
-                  href="/catalog?dept=footwear"
+                  href="/catalog?dept=shoes"
                   className="text-paper/75 hover:text-paper hover:translate-x-0.5 inline-flex transition-all"
                 >
                   Curated Footwear
@@ -161,7 +161,7 @@ export default function Footer() {
               </li>
               <li>
                 <Link
-                  href="#pieces"
+                  href="/#pieces"
                   className="text-ctrl-red font-medium hover:underline inline-flex items-center gap-1 transition-all"
                 >
                   Curated Capsule Lookbook ↑

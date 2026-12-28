@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { KhqrPayload, Order } from "@/types";
 import { downloadInvoice } from "@/lib/downloadInvoice";
 import { toKhr } from "@/lib/cambodiaLocations";
+import { useCart } from "@/context/CartContext";
 import OrderStepper from "@/components/OrderStepper";
 import KhqrPaymentPanel from "@/components/KhqrPaymentPanel";
 
@@ -21,6 +22,7 @@ export default function InvoiceClient({
   initialKhqr = null,
 }: InvoiceClientProps) {
   const [order, setOrder] = useState<Order | null>(initialOrder);
+  const { removeSelectedItems } = useCart();
 
   if (!order) {
     return (
@@ -106,7 +108,10 @@ export default function InvoiceClient({
           <KhqrPaymentPanel
             order={order}
             khqr={initialKhqr}
-            onPaymentConfirmed={(updated) => setOrder(updated)}
+            onPaymentConfirmed={(updated) => {
+              setOrder(updated);
+              removeSelectedItems();
+            }}
           />
         </div>
       )}

@@ -24,6 +24,7 @@ const AUDIENCES: { id: Audience; label: string }[] = [
   { id: "men", label: "Men" },
   { id: "women", label: "Women" },
   { id: "kids", label: "Kids" },
+  { id: "unisex", label: "Unisex" },
 ];
 
 const DEPARTMENTS: { id: Department; label: string }[] = [
@@ -119,7 +120,7 @@ export default function CatalogFilterDrawer({
           <button
             type="button"
             onClick={() => setIsOpen(true)}
-            className={`type-label flex items-center gap-2.5 h-10 px-4 text-xs tracking-wider transition-all border ${
+            className={`type-label flex items-center gap-2.5 h-10 px-4 text-xs tracking-wider transition-all border cursor-pointer ${
               activeFilterCount > 0
                 ? "border-ink bg-ink text-paper shadow-sm"
                 : "border-border-strong bg-paper text-ink hover:border-ink hover:bg-paper"
@@ -163,7 +164,7 @@ export default function CatalogFilterDrawer({
                 type="button"
                 onClick={onReset}
                 title="Clear all filters"
-                className="ml-1 text-ctrl-red hover:text-ink transition-colors font-bold"
+                className="ml-1 text-ctrl-red hover:text-ink transition-colors font-bold cursor-pointer"
               >
                 ×
               </button>
@@ -183,8 +184,9 @@ export default function CatalogFilterDrawer({
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => onSearchChange("")}
-                className="absolute right-0 top-3 text-xs text-ink-soft hover:text-ctrl-red font-mono"
+                className="absolute right-0 top-3 text-xs text-ink-soft hover:text-ctrl-red font-mono cursor-pointer"
               >
                 ×
               </button>
@@ -217,7 +219,7 @@ export default function CatalogFilterDrawer({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-end sm:items-start justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
+          className="fixed inset-0 z-[60] flex items-end sm:items-start justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
           onClick={() => setIsOpen(false)}
         >
           <div
@@ -241,7 +243,7 @@ export default function CatalogFilterDrawer({
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="type-label px-3 py-1.5 border border-border-strong hover:border-ink hover:bg-ink hover:text-paper transition-all text-xs uppercase tracking-widest"
+                className="type-label px-3 py-1.5 border border-border-strong hover:border-ink hover:bg-ink hover:text-paper transition-all text-xs uppercase tracking-widest cursor-pointer"
               >
                 ✕ Close
               </button>
@@ -262,7 +264,7 @@ export default function CatalogFilterDrawer({
                         key={aud.id}
                         type="button"
                         onClick={() => onSelectAudience(aud.id)}
-                        className={`w-full flex items-center justify-between px-3 py-2 text-xs font-mono transition-all text-left border ${
+                        className={`w-full flex items-center justify-between px-3 py-2 text-xs font-mono transition-all text-left border cursor-pointer ${
                           isChecked
                             ? "border-ink bg-ink text-paper font-bold shadow-sm"
                             : "border-transparent bg-backdrop text-ink hover:bg-paper hover:border-border-strong"
@@ -292,7 +294,7 @@ export default function CatalogFilterDrawer({
                           onSelectDepartment(dept.id);
                           onSelectSubcategory("all");
                         }}
-                        className={`w-full flex items-center justify-between px-3 py-2 text-xs font-mono transition-all text-left border ${
+                        className={`w-full flex items-center justify-between px-3 py-2 text-xs font-mono transition-all text-left border cursor-pointer ${
                           isChecked
                             ? "border-ink bg-ink text-paper font-bold shadow-sm"
                             : "border-transparent bg-backdrop text-ink hover:bg-paper hover:border-border-strong"
@@ -319,7 +321,7 @@ export default function CatalogFilterDrawer({
                         key={sub.id}
                         type="button"
                         onClick={() => onSelectSubcategory(sub.id)}
-                        className={`w-full flex items-center justify-between px-3 py-2 text-xs font-mono transition-all text-left border ${
+                        className={`w-full flex items-center justify-between px-3 py-2 text-xs font-mono transition-all text-left border cursor-pointer ${
                           isChecked
                             ? "border-ctrl-red bg-ctrl-red text-paper font-bold shadow-sm"
                             : "border-transparent bg-backdrop text-ink hover:bg-paper hover:border-border-strong"
@@ -340,7 +342,7 @@ export default function CatalogFilterDrawer({
                 <button
                   type="button"
                   onClick={onReset}
-                  className="text-xs font-mono text-ink-soft hover:text-ctrl-red underline underline-offset-4"
+                  className="text-xs font-mono text-ink-soft hover:text-ctrl-red underline underline-offset-4 cursor-pointer"
                 >
                   Reset all filters
                 </button>
@@ -352,7 +354,7 @@ export default function CatalogFilterDrawer({
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="type-label h-12 px-7 bg-ink text-paper text-xs uppercase tracking-widest hover:bg-ink-soft transition-all shadow-md active:scale-[0.99]"
+                className="type-label h-12 px-7 bg-ink text-paper text-xs uppercase tracking-widest hover:bg-ink-soft transition-all shadow-md active:scale-[0.99] cursor-pointer"
               >
                 Apply &amp; View ({filteredCount})
               </button>

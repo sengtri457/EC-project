@@ -45,7 +45,7 @@ export default function CartDrawer() {
   if (!isDrawerOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-[60] flex justify-end">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-ink/40 backdrop-blur-xs transition-opacity duration-300"
@@ -182,7 +182,11 @@ export default function CartDrawer() {
                         <button
                           type="button"
                           onClick={() => updateQty(item.productId, item.quantity + 1)}
-                          className="h-7 w-7 flex items-center justify-center text-xs text-ink hover:bg-canvas transition-colors cursor-pointer"
+                          disabled={
+                            item.maxStock !== undefined &&
+                            item.quantity >= item.maxStock
+                          }
+                          className="h-7 w-7 flex items-center justify-center text-xs text-ink hover:bg-canvas transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                           aria-label="Increase quantity"
                         >
                           +

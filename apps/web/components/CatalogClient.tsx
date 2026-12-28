@@ -25,20 +25,30 @@ export default function CatalogClient({ initialProducts }: CatalogClientProps) {
     const q = params.get("q") || params.get("search");
     const sort = params.get("sort");
 
-    if (aud && ["all", "men", "women", "kids"].includes(aud)) {
+    if (aud && ["all", "men", "women", "kids", "unisex"].includes(aud)) {
       setSelectedAudience(aud as Audience);
+    } else {
+      setSelectedAudience("all");
     }
+
     if (dept && ["all", "clothes", "shoes", "accessories"].includes(dept)) {
       setSelectedDepartment(dept as Department);
+    } else {
+      setSelectedDepartment("all");
     }
+
     if (sub) {
       setSelectedSubcategory(sub as Subcategory);
+    } else {
+      setSelectedSubcategory("all");
     }
-    if (q !== null && q !== undefined) {
-      setSearchQuery(q);
-    }
+
+    setSearchQuery(q ?? "");
+
     if (sort === "price-asc" || sort === "price-desc" || sort === "featured") {
       setSortBy(sort);
+    } else {
+      setSortBy("featured");
     }
   }, []);
 
