@@ -306,7 +306,7 @@ export default async function Home() {
 
                   <div className="mt-3">
                     <span className="text-[10px] font-mono text-ink-soft uppercase tracking-wider">
-                      REF: CLO-00{product.id}
+                      REF: CLO-{String(product.id).padStart(4, "0")}
                     </span>
                     <Link href={`/products/${product.id}`}>
                       <h4 className="type-display text-sm font-semibold text-ink mt-0.5 line-clamp-1 group-hover:underline">
@@ -505,7 +505,7 @@ export default async function Home() {
               </span>
             </div>
             <a
-              href="https://t.me/"
+              href="https://t.me/clothescambodia"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 border border-ink bg-ink text-paper px-3.5 py-1.5 text-[11px] font-mono uppercase tracking-wider hover:bg-ink-soft transition-colors"
@@ -523,11 +523,11 @@ export default async function Home() {
             Member Archive
           </span>
           <h2 className="type-display text-xl sm:text-2xl font-semibold text-ink mt-1.5">
-            Get 10% Off Your First Order
+            Join the Member Archive
           </h2>
           <p className="text-xs font-mono text-ink-soft mt-1.5 max-w-sm mx-auto leading-relaxed">
-            Join our member list for drop previews, private sales in Phnom Penh,
-            and 10% off your first checkout.
+            Join our member list for drop previews, restock alerts, and studio
+            announcements in Phnom Penh.
           </p>
 
           <NewsletterForm />

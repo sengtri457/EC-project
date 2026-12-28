@@ -94,25 +94,41 @@ export default async function ProductPage({
         {product.audience && (
           <>
             <span>/</span>
-            <span className="uppercase text-ink font-semibold">
+            <Link
+              href={`/catalog?audience=${encodeURIComponent(product.audience)}`}
+              className="uppercase hover:text-ink transition-colors underline underline-offset-4 decoration-border-strong hover:decoration-ink"
+            >
               {product.audience}
-            </span>
+            </Link>
           </>
         )}
         {product.department && (
           <>
             <span>/</span>
-            <span className="uppercase text-ink font-semibold">
+            <Link
+              href={`/catalog?${new URLSearchParams({
+                ...(product.audience ? { audience: product.audience } : {}),
+                dept: product.department,
+              }).toString()}`}
+              className="uppercase hover:text-ink transition-colors underline underline-offset-4 decoration-border-strong hover:decoration-ink"
+            >
               {product.department}
-            </span>
+            </Link>
           </>
         )}
         {product.subcategory && (
           <>
             <span>/</span>
-            <span className="uppercase text-ink font-semibold">
+            <Link
+              href={`/catalog?${new URLSearchParams({
+                ...(product.audience ? { audience: product.audience } : {}),
+                ...(product.department ? { dept: product.department } : {}),
+                subcategory: product.subcategory,
+              }).toString()}`}
+              className="uppercase hover:text-ink transition-colors underline underline-offset-4 decoration-border-strong hover:decoration-ink"
+            >
               {product.subcategory}
-            </span>
+            </Link>
           </>
         )}
         <span>/</span>
@@ -144,7 +160,7 @@ export default async function ProductPage({
         <div className="lg:col-span-5 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs font-mono text-ink-soft">
-              <span>REF: CTRL-00{product.id}</span>
+              <span>REF: CLO-{String(product.id).padStart(4, "0")}</span>
               <span
                 className={`border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                   inStock

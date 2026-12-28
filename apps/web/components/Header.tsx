@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 
@@ -17,6 +18,7 @@ interface FilterParams {
 }
 
 export default function Header() {
+  const router = useRouter();
   const { itemCount, isLoaded, openDrawer } = useCart();
   const { user, isLoaded: isAuthLoaded } = useAuth();
   const [activeMenu, setActiveMenu] = useState<MegaMenuKey>(null);
@@ -24,12 +26,9 @@ export default function Header() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [mobileAccordion, setMobileAccordion] = useState<string | null>("men");
-  const [currency, setCurrency] = useState("USD ($)");
-  const [isCurrencyOpen, setIsCurrencyOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchOverlayRef = useRef<HTMLDivElement>(null);
-  const currencyRef = useRef<HTMLDivElement>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -55,9 +54,6 @@ export default function Header() {
       if (e.key === "Escape" && isMobileMenuOpen) {
         setIsMobileMenuOpen(false);
       }
-      if (e.key === "Escape" && isCurrencyOpen) {
-        setIsCurrencyOpen(false);
-      }
     };
 
     const handleClickOutside = (e: MouseEvent) => {
@@ -68,13 +64,6 @@ export default function Header() {
       ) {
         setIsSearchOpen(false);
       }
-      if (
-        isCurrencyOpen &&
-        currencyRef.current &&
-        !currencyRef.current.contains(e.target as Node)
-      ) {
-        setIsCurrencyOpen(false);
-      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
@@ -83,7 +72,7 @@ export default function Header() {
       window.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [isSearchOpen, isMobileMenuOpen, isCurrencyOpen]);
+  }, [isSearchOpen, isMobileMenuOpen]);
 
   useEffect(() => {
     if (isMobileMenuOpen) {
@@ -136,7 +125,7 @@ export default function Header() {
       window.history.pushState({}, "", destinationUrl);
       window.dispatchEvent(new Event("clothes:navigate-filter"));
     } else {
-      window.location.href = destinationUrl;
+      router.push(destinationUrl);
     }
   };
 
@@ -159,38 +148,16 @@ export default function Header() {
           <span className="hidden md:inline text-paper/60">KHQR &amp; Cash on Delivery</span>
         </div>
 
-        {/* Currency Switcher in top bar */}
-        <div ref={currencyRef} className="hidden lg:flex items-center gap-1 text-[10px] font-mono text-paper/70 absolute right-6">
-          <div className="relative">
-            <button
-              type="button"
-              suppressHydrationWarning
-              onClick={() => setIsCurrencyOpen(!isCurrencyOpen)}
-              className="hover:text-paper transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              <span>{currency}</span>
-              <span className="text-[8px]">▼</span>
-            </button>
-            {isCurrencyOpen && (
-              <div className="absolute right-0 top-full mt-1 w-24 bg-paper text-ink border border-border shadow-lg py-1 z-50 text-[10px]">
-                {["USD ($)", "EUR (€)", "GBP (£)"].map((curr) => (
-                  <button
-                    key={curr}
-                    type="button"
-                    onClick={() => {
-                      setCurrency(curr);
-                      setIsCurrencyOpen(false);
-                    }}
-                    className={`block w-full text-left px-3 py-1 hover:bg-canvas transition-colors cursor-pointer ${
-                      currency === curr ? "font-bold text-ctrl-red" : ""
-                    }`}
-                  >
-                    {curr}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+        {/* Top bar order lookup and pricing currency label */}
+        <div className="hidden lg:flex items-center gap-3 text-[10px] font-mono text-paper/80 absolute right-6">
+          <Link
+            href="/orders/track"
+            className="hover:text-paper underline underline-offset-4 transition-colors"
+          >
+            Track Order
+          </Link>
+          <span className="text-paper/40">|</span>
+          <span className="text-paper/60">USD ($) / KHR (៛)</span>
         </div>
       </div>
 
@@ -443,16 +410,13 @@ export default function Header() {
                 Editorial
               </Link>
 
-              {/* 6. Archive / Clearance with Badge */}
+              {/* 6. Archive (sorted low to high) */}
               <button
                 type="button"
                 onClick={() => navigateFilter({ sort: "price-asc" })}
                 className="px-3 py-4 transition-colors hover:text-ink flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Archive</span>
-                <span className="rounded bg-terracotta/10 px-1.5 py-0.5 text-[9px] font-mono font-medium text-terracotta">
-                  Sale
-                </span>
               </button>
             </nav>
           </div>
@@ -643,7 +607,7 @@ export default function Header() {
                           onClick={() =>
                             navigateFilter({
                               audience: "men",
-                              subcategory: "sweater",
+                              search: "denim",
                             })
                           }
                           className="text-ink hover:text-ctrl-red transition-colors block text-left"
@@ -1243,25 +1207,29 @@ export default function Header() {
               >
                 Editorial Lookbook
               </Link>
+              <Link
+                href="/orders/track"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="block py-2 text-xs font-semibold uppercase tracking-wider text-ink"
+              >
+                Track Order
+              </Link>
               <button
                 type="button"
                 onClick={() => navigateFilter({ sort: "price-asc" })}
                 className="flex items-center justify-between w-full py-2 text-xs font-semibold uppercase tracking-wider text-ink cursor-pointer"
               >
-                <span>Archive Clearance</span>
-                <span className="rounded bg-terracotta/10 px-1.5 py-0.5 text-[9px] font-mono text-terracotta">
-                  -30%
-                </span>
+                <span>Archive</span>
               </button>
             </div>
 
             <div className="p-4 border-t border-border bg-canvas/40 space-y-2 text-[11px] font-mono text-ink-soft">
               <div className="flex items-center justify-between">
                 <span>Currency:</span>
-                <span className="font-semibold text-ink">{currency}</span>
+                <span className="font-semibold text-ink">USD ($) / KHR (៛)</span>
               </div>
               <div>
-                <span>Concierge: concierge@clothes.com</span>
+                <span>Concierge: concierge@clothesbrand.com</span>
               </div>
             </div>
           </div>
