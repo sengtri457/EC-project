@@ -49,6 +49,9 @@ def verify_order_khqr(order_code: str):
     if payment is None or payment.method != "khqr" or not payment.khqr_md5:
         return jsonify({"error": "Order does not use KHQR payment"}), 400
 
+    if order.status == "cancelled" or payment.status == "expired":
+        return jsonify({"error": "Order is cancelled or payment has expired."}), 409
+
     if payment.status == "paid":
         return (
             jsonify(
@@ -96,6 +99,9 @@ def confirm_order_khqr_demo(order_code: str):
     payment = order.latest_payment
     if payment is None or payment.method != "khqr":
         return jsonify({"error": "Order does not use KHQR payment"}), 400
+
+    if order.status == "cancelled" or payment.status == "expired":
+        return jsonify({"error": "Order is cancelled or payment has expired."}), 409
 
     if payment.status != "paid":
         payment.status = "paid"

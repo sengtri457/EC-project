@@ -285,3 +285,25 @@ def test_create_cod_order_sets_processing_and_pending_payment(app, client, monke
 
     assert client.post(f"/api/orders/{order['id']}/khqr/confirm-demo").status_code == 400
     assert client.post(f"/api/orders/{order['id']}/khqr/verify").status_code == 400
+
+
+def test_khqr_verify_and_demo_confirm_rejected_for_cancelled_order(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    created = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    order_code = created.get_json()["order"]["id"]
+
+    order = db.session.query(Order).filter_by(order_code=order_code).one()
+    order.status = "cancelled"
+    db.session.commit()
+
+    demo_resp = client.post(f"/api/orders/{order_code}/khqr/confirm-demo")
+    assert demo_resp.status_code == 409
+
+    verify_resp = client.post(f"/api/orders/{order_code}/khqr/verify")
+    assert verify_resp.status_code == 409

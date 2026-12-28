@@ -9,6 +9,82 @@ from app.services.pricing import VALID_SHIPPING_METHODS, calculate_totals
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 VALID_PAYMENT_METHODS = ("khqr", "cod", "card")
+VALID_ORDER_STATUSES = (
+    "pending_payment",
+    "paid",
+    "processing",
+    "shipped",
+    "delivered",
+    "cancelled",
+)
+ALLOWED_ORDER_STATUS_TRANSITIONS: dict[str, set[str]] = {
+    "pending_payment": {"paid", "cancelled"},
+    "paid": {"processing", "shipped", "cancelled"},
+    "processing": {"shipped", "delivered", "cancelled"},
+    "shipped": {"delivered"},
+    "delivered": set(),
+    "cancelled": set(),
+}
+
+
+def restore_order_stock(order: Order) -> None:
+    product_ids = sorted({item.product_id for item in order.items if item.product_id})
+    if not product_ids:
+        return
+    # Lock products in ascending ID order to avoid deadlocks with create_order.
+    query = (
+        db.session.query(Product)
+        .filter(Product.id.in_(product_ids))
+        .order_by(Product.id.asc())
+    )
+    if db.engine.dialect.name == "postgresql":
+        query = query.with_for_update()
+    products_by_id = {product.id: product for product in query.all()}
+    for item in order.items:
+        if item.product_id and item.product_id in products_by_id:
+            products_by_id[item.product_id].stock += item.quantity
+
+
+def update_order_status(order: Order, new_status: str) -> Order:
+    clean_status = (new_status or "").strip().lower()
+    if clean_status not in VALID_ORDER_STATUSES:
+        raise OrderValidationError(
+            "Invalid status. Allowed values: " + ", ".join(VALID_ORDER_STATUSES),
+            status_code=400,
+            field="status",
+        )
+
+    allowed = ALLOWED_ORDER_STATUS_TRANSITIONS.get(order.status, set())
+    if clean_status not in allowed:
+        raise OrderValidationError(
+            f"Cannot transition order from '{order.status}' to '{clean_status}'.",
+            status_code=409,
+            field="status",
+        )
+
+    now = datetime.now(timezone.utc)
+    payment = order.latest_payment
+
+    if clean_status == "cancelled":
+        restore_order_stock(order)
+        if payment is not None and payment.status == "pending":
+            payment.status = "failed"
+    elif clean_status == "paid" and payment is not None and payment.status != "paid":
+        payment.status = "paid"
+        payment.paid_at = payment.paid_at or now
+        payment.external_ref = payment.external_ref or f"ADMIN-{order.order_code}"
+    elif (
+        clean_status == "delivered"
+        and payment is not None
+        and payment.method == "cod"
+        and payment.status == "pending"
+    ):
+        payment.status = "paid"
+        payment.paid_at = payment.paid_at or now
+
+    order.status = clean_status
+    db.session.commit()
+    return order
 
 
 class OrderValidationError(Exception):
