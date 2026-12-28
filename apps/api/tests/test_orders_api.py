@@ -60,7 +60,7 @@ def test_create_khqr_order_recalculates_prices_decrements_stock_and_persists_3nf
         "/api/orders",
         json={
             "customer": _base_customer(),
-            "items": [{"productId": 1, "quantity": 2, "price": 0.01}],
+            "items": [{"productId": 1, "quantity": 2, "price": 0.01, "size": "M"}],
             "subtotal": 0.01,
             "total": 0.01,
         },
@@ -104,7 +104,7 @@ def test_create_khqr_order_recalculates_prices_decrements_stock_and_persists_3nf
         "/api/orders",
         json={
             "customer": _base_customer(name="Sophea Office", streetAddress="St 2004"),
-            "items": [{"productId": 3, "quantity": 1}],
+            "items": [{"productId": 3, "quantity": 1, "size": "M"}],
         },
     )
     assert second_resp.status_code == 201
@@ -133,19 +133,19 @@ def test_create_order_validation_and_atomic_stock_rollback(app, client, monkeypa
 
     missing_email = client.post(
         "/api/orders",
-        json={"customer": _base_customer(email=""), "items": [{"productId": 1, "quantity": 1}]},
+        json={"customer": _base_customer(email=""), "items": [{"productId": 1, "quantity": 1, "size": "M"}]},
     )
     assert missing_email.status_code == 400
 
     bad_email = client.post(
         "/api/orders",
-        json={"customer": _base_customer(email="not-an-email"), "items": [{"productId": 1, "quantity": 1}]},
+        json={"customer": _base_customer(email="not-an-email"), "items": [{"productId": 1, "quantity": 1, "size": "M"}]},
     )
     assert bad_email.status_code == 400
 
     short_phone = client.post(
         "/api/orders",
-        json={"customer": _base_customer(phone="1234"), "items": [{"productId": 1, "quantity": 1}]},
+        json={"customer": _base_customer(phone="1234"), "items": [{"productId": 1, "quantity": 1, "size": "M"}]},
     )
     assert short_phone.status_code == 400
 
@@ -160,7 +160,7 @@ def test_create_order_validation_and_atomic_stock_rollback(app, client, monkeypa
         json={
             "customer": _base_customer(),
             "items": [
-                {"productId": 1, "quantity": 1},
+                {"productId": 1, "quantity": 1, "size": "M"},
                 {"productId": inactive.id, "quantity": 1},
             ],
         },
@@ -172,8 +172,8 @@ def test_create_order_validation_and_atomic_stock_rollback(app, client, monkeypa
         json={
             "customer": _base_customer(),
             "items": [
-                {"productId": 1, "quantity": 1},
-                {"productId": 39, "quantity": p39_stock + 5},
+                {"productId": 1, "quantity": 1, "size": "M"},
+                {"productId": 39, "quantity": p39_stock + 5, "size": "M"},
             ],
         },
     )
@@ -184,8 +184,8 @@ def test_create_order_validation_and_atomic_stock_rollback(app, client, monkeypa
         json={
             "customer": _base_customer(),
             "items": [
-                {"productId": 39, "quantity": 6},
-                {"productId": 39, "quantity": 6},
+                {"productId": 39, "quantity": 6, "size": "M"},
+                {"productId": 39, "quantity": 6, "size": "M"},
             ],
         },
     )
@@ -201,7 +201,7 @@ def test_confirm_demo_and_verify_khqr_endpoints(app, client, monkeypatch):
     _seed(monkeypatch)
     created = client.post(
         "/api/orders",
-        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1}]},
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1, "size": "M"}]},
     )
     assert created.status_code == 201
     created_body = created.get_json()
@@ -245,7 +245,7 @@ def test_confirm_demo_and_verify_khqr_endpoints(app, client, monkeypatch):
     app.config["BAKONG_API_TOKEN"] = "live-test-token"
     second_order = client.post(
         "/api/orders",
-        json={"customer": _base_customer(), "items": [{"productId": 3, "quantity": 1}]},
+        json={"customer": _base_customer(), "items": [{"productId": 3, "quantity": 1, "size": "M"}]},
     )
     second_body = second_order.get_json()
     second_code = second_body["order"]["id"]
@@ -275,7 +275,7 @@ def test_create_cod_order_sets_processing_and_pending_payment(app, client, monke
         "/api/orders",
         json={
             "customer": _base_customer(cityProvince="Siem Reap", paymentMethod="cod"),
-            "items": [{"productId": 3, "quantity": 1}],
+            "items": [{"productId": 3, "quantity": 1, "size": "M"}],
         },
     )
     assert resp.status_code == 201
@@ -299,7 +299,7 @@ def test_khqr_verify_and_demo_confirm_rejected_for_cancelled_order(
     _seed(monkeypatch)
     created = client.post(
         "/api/orders",
-        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1}]},
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1, "size": "M"}]},
     )
     assert created.status_code == 201
     created_body = created.get_json()
@@ -325,7 +325,7 @@ def test_card_payment_rejected_when_demo_card_disabled(app, client, monkeypatch)
         "/api/orders",
         json={
             "customer": _base_customer(paymentMethod="card"),
-            "items": [{"productId": 1, "quantity": 1}],
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
         },
     )
     assert resp.status_code == 400
@@ -336,7 +336,7 @@ def test_get_order_requires_receipt_token_or_admin_session(app, client, monkeypa
     _seed(monkeypatch)
     created = client.post(
         "/api/orders",
-        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1}]},
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1, "size": "M"}]},
     )
     assert created.status_code == 201
     body = created.get_json()
@@ -375,7 +375,7 @@ def test_expire_stale_khqr_orders_cancels_and_restocks(app, client, monkeypatch)
 
     created = client.post(
         "/api/orders",
-        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 2}]},
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 2, "size": "M"}]},
     )
     assert created.status_code == 201
     body = created.get_json()
@@ -405,7 +405,7 @@ def test_expire_stale_khqr_orders_cancels_and_restocks(app, client, monkeypatch)
     # Also test lazy expiry directly inside verify_order_khqr.
     second = client.post(
         "/api/orders",
-        json={"customer": _base_customer(), "items": [{"productId": 3, "quantity": 1}]},
+        json={"customer": _base_customer(), "items": [{"productId": 3, "quantity": 1, "size": "M"}]},
     )
     second_body = second.get_json()
     second_code = second_body["order"]["id"]
@@ -431,7 +431,7 @@ def test_order_validation_rejects_empty_street_phone_bounds_and_missing_khan(
         "/api/orders",
         json={
             "customer": _base_customer(streetAddress="", address=""),
-            "items": [{"productId": 1, "quantity": 1}],
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
         },
     )
     assert empty_street.status_code == 400
@@ -441,7 +441,7 @@ def test_order_validation_rejects_empty_street_phone_bounds_and_missing_khan(
         "/api/orders",
         json={
             "customer": _base_customer(cityProvince="Phnom Penh", khanDistrict=""),
-            "items": [{"productId": 1, "quantity": 1}],
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
         },
     )
     assert missing_khan.status_code == 400
@@ -451,7 +451,7 @@ def test_order_validation_rejects_empty_street_phone_bounds_and_missing_khan(
         "/api/orders",
         json={
             "customer": _base_customer(phone="0123456789012345"),
-            "items": [{"productId": 1, "quantity": 1}],
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
         },
     )
     assert long_phone.status_code == 400
@@ -466,7 +466,7 @@ def test_guest_checkout_does_not_overwrite_existing_customer_profile(
         "/api/orders",
         json={
             "customer": _base_customer(name="Sophea Chan", phone="012345678"),
-            "items": [{"productId": 1, "quantity": 1}],
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
         },
     )
     assert first.status_code == 201
@@ -475,7 +475,7 @@ def test_guest_checkout_does_not_overwrite_existing_customer_profile(
         "/api/orders",
         json={
             "customer": _base_customer(name="Other Name", phone="099999999"),
-            "items": [{"productId": 3, "quantity": 1}],
+            "items": [{"productId": 3, "quantity": 1, "size": "M"}],
         },
     )
     assert second.status_code == 201
@@ -487,3 +487,79 @@ def test_guest_checkout_does_not_overwrite_existing_customer_profile(
     orders = db.session.query(Order).order_by(Order.id.asc()).all()
     assert orders[1].recipient_name == "Other Name"
     assert orders[1].recipient_phone == "099999999"
+
+
+def test_order_requires_valid_size_and_updates_and_restores_size_stock(
+    app, client, monkeypatch
+):
+    from app.services.orders import update_order_status
+
+    _seed(monkeypatch)
+    missing_size = client.post(
+        "/api/orders",
+        json={"customer": _base_customer(), "items": [{"productId": 1, "quantity": 1}]},
+    )
+    assert missing_size.status_code == 400
+    assert missing_size.get_json()["field"] == "items"
+
+    invalid_size = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(),
+            "items": [{"productId": 1, "quantity": 1, "size": "XXXL"}],
+        },
+    )
+    assert invalid_size.status_code == 400
+    assert invalid_size.get_json()["field"] == "items"
+
+    product = db.session.get(Product, 1)
+    size_m_before = next(row for row in product.size_rows if row.size_label == "M").stock
+    size_l_before = next(row for row in product.size_rows if row.size_label == "L").stock
+    total_before = product.stock
+
+    over_size_stock = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(),
+            "items": [
+                {"productId": 1, "quantity": 1, "size": "L"},
+                {"productId": 1, "quantity": size_m_before + 1, "size": "M"},
+            ],
+        },
+    )
+    assert over_size_stock.status_code == 409
+    db.session.expire_all()
+    product_check = db.session.get(Product, 1)
+    assert next(r for r in product_check.size_rows if r.size_label == "L").stock == size_l_before
+    assert product_check.stock == total_before
+
+    ok_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(),
+            "items": [
+                {"productId": 1, "quantity": 1, "size": "M"},
+                {"productId": 1, "quantity": 2, "size": "L"},
+            ],
+        },
+    )
+    assert ok_resp.status_code == 201
+    order_data = ok_resp.get_json()["order"]
+    items_by_size = {item["size"]: item for item in order_data["items"]}
+    assert set(items_by_size.keys()) == {"M", "L"}
+    assert items_by_size["M"]["quantity"] == 1
+    assert items_by_size["L"]["quantity"] == 2
+
+    db.session.expire_all()
+    product_after = db.session.get(Product, 1)
+    assert next(r for r in product_after.size_rows if r.size_label == "M").stock == size_m_before - 1
+    assert next(r for r in product_after.size_rows if r.size_label == "L").stock == size_l_before - 2
+    assert product_after.stock == total_before - 3
+
+    order = db.session.query(Order).filter_by(order_code=order_data["id"]).one()
+    update_order_status(order, "cancelled")
+    db.session.expire_all()
+    restored = db.session.get(Product, 1)
+    assert next(r for r in restored.size_rows if r.size_label == "M").stock == size_m_before
+    assert next(r for r in restored.size_rows if r.size_label == "L").stock == size_l_before
+    assert restored.stock == total_before

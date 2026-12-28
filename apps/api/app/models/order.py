@@ -156,6 +156,7 @@ class OrderItem(db.Model):
     )
     product_name = db.Column(db.String(200), nullable=False)
     product_thumbnail = db.Column(db.String(1024), nullable=False, default="")
+    size_label = db.Column(db.String(20), nullable=True)
     unit_price = db.Column(db.Numeric(10, 2), nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
     line_total = db.Column(db.Numeric(10, 2), nullable=False)
@@ -168,6 +169,7 @@ class OrderItem(db.Model):
             "productId": self.product_id or 0,
             "title": self.product_name,
             "thumbnail": self.product_thumbnail,
+            "size": self.size_label,
             "price": float(self.unit_price),
             "quantity": self.quantity,
             "lineTotal": float(self.line_total),

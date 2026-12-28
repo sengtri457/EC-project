@@ -5,6 +5,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
 from app.extensions import db
 from app.models import Capsule, Category, Product, ProductSize
+from app.models.product import distribute_stock_across_sizes
 from app.routes.admin_auth import admin_required
 
 admin_products_bp = Blueprint("admin_products", __name__, url_prefix="/api/admin")
@@ -96,6 +97,18 @@ def _parse_sizes(value) -> list[str]:
         seen.add(label)
         cleaned.append(label)
     return cleaned
+
+
+def _parse_size_stock(value, sizes: list[str]) -> dict[str, int] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("sizeStock must be an object mapping size labels to integers.")
+    result: dict[str, int] = {}
+    for label in sizes:
+        raw_qty = value.get(label, 0)
+        result[label] = _parse_stock(raw_qty)
+    return result
 
 
 def _resolve_category_id(payload: dict, *, provided_only: bool = False):
@@ -230,6 +243,7 @@ def create_admin_product():
         image_url = _validate_image_url(payload.get("image_url") or payload.get("thumbnail"))
         status = _parse_status(payload.get("status", "active"))
         sizes = _parse_sizes(payload.get("sizes"))
+        size_stock_map = _parse_size_stock(payload.get("sizeStock"), sizes) if sizes else None
         _, category_id = _resolve_category_id(payload, provided_only=False)
         _, capsule_id = _resolve_capsule_id(payload)
     except ValueError as exc:
@@ -237,6 +251,12 @@ def create_admin_product():
 
     raw_slug = str(payload.get("slug") or "").strip()
     slug = _generate_unique_slug(raw_slug or title)
+
+    if size_stock_map is not None:
+        allocations = [size_stock_map[label] for label in sizes]
+        stock = sum(allocations)
+    else:
+        allocations = distribute_stock_across_sizes(stock, len(sizes))
 
     product = Product(
         slug=slug,
@@ -253,8 +273,10 @@ def create_admin_product():
         image_width=payload.get("imageWidth") if isinstance(payload.get("imageWidth"), int) else None,
         image_height=payload.get("imageHeight") if isinstance(payload.get("imageHeight"), int) else None,
     )
-    for idx, label in enumerate(sizes):
-        product.size_rows.append(ProductSize(size_label=label, sort_order=idx))
+    for idx, (label, qty) in enumerate(zip(sizes, allocations)):
+        product.size_rows.append(
+            ProductSize(size_label=label, stock=qty, sort_order=idx)
+        )
 
     db.session.add(product)
     db.session.commit()
@@ -326,13 +348,42 @@ def update_admin_product(product_id: int):
         if cap_changed:
             product.capsule_id = capsule_id
 
-        if "sizes" in payload:
-            sizes = _parse_sizes(payload.get("sizes"))
+        if "sizes" in payload or "sizeStock" in payload:
+            existing_stock_by_label = {
+                row.size_label: row.stock for row in product.size_rows
+            }
+            if "sizes" in payload:
+                sizes = _parse_sizes(payload.get("sizes"))
+            else:
+                sizes = [row.size_label for row in product.size_rows]
+
+            size_stock_map = (
+                _parse_size_stock(payload.get("sizeStock"), sizes)
+                if "sizeStock" in payload and sizes
+                else None
+            )
+
+            if size_stock_map is not None:
+                allocations = [size_stock_map[label] for label in sizes]
+                product.stock = sum(allocations)
+            elif sizes and set(sizes) == set(existing_stock_by_label.keys()) and "stock" not in payload:
+                allocations = [existing_stock_by_label[label] for label in sizes]
+            else:
+                allocations = distribute_stock_across_sizes(product.stock, len(sizes))
+
             # Flush deletions first so replacing labels never trips uq_product_sizes_product_label.
             product.size_rows.clear()
             db.session.flush()
-            for idx, label in enumerate(sizes):
-                product.size_rows.append(ProductSize(size_label=label, sort_order=idx))
+            for idx, (label, qty) in enumerate(zip(sizes, allocations)):
+                product.size_rows.append(
+                    ProductSize(size_label=label, stock=qty, sort_order=idx)
+                )
+        elif "stock" in payload and product.size_rows:
+            allocations = distribute_stock_across_sizes(
+                product.stock, len(product.size_rows)
+            )
+            for row, qty in zip(product.size_rows, allocations):
+                row.stock = qty
     except ValueError as exc:
         db.session.rollback()
         return jsonify({"error": str(exc)}), 400

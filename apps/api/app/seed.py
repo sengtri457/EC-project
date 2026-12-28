@@ -6,6 +6,7 @@ import click
 from sqlalchemy import text
 from app.extensions import db
 from app.models import AdminUser, Capsule, Category, Product, ProductSize
+from app.models.product import distribute_stock_across_sizes
 
 SEED_DATA_PATH = Path(__file__).resolve().parent / "seed_data.json"
 
@@ -136,14 +137,27 @@ def _seed_products(
         existing_labels = {row.size_label for row in product.size_rows}
         next_sort = max((row.sort_order for row in product.size_rows), default=-1) + 1
         seen_labels: set[str] = set()
+        pending_labels: list[str] = []
 
         for label in item.get("sizes", []):
             if label in existing_labels or label in seen_labels:
                 continue
             seen_labels.add(label)
-            product.size_rows.append(ProductSize(size_label=label, sort_order=next_sort))
-            next_sort += 1
-            created_sizes += 1
+            pending_labels.append(label)
+
+        if pending_labels:
+            # Distribute total stock only on initial size creation to keep re-seeding idempotent.
+            allocations = (
+                distribute_stock_across_sizes(int(item.get("stock", 0)), len(pending_labels))
+                if not existing_labels
+                else [0] * len(pending_labels)
+            )
+            for label, size_stock in zip(pending_labels, allocations):
+                product.size_rows.append(
+                    ProductSize(size_label=label, stock=size_stock, sort_order=next_sort)
+                )
+                next_sort += 1
+                created_sizes += 1
 
     return created_products, created_sizes
 

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy.exc import IntegrityError
 from app.extensions import db
-from app.models import Customer, Order, OrderItem, Payment, Product
+from app.models import Customer, Order, OrderItem, Payment, Product, ProductSize
 from app.services.khqr import generate_khqr
 from app.services.pricing import VALID_SHIPPING_METHODS, calculate_totals
 
@@ -32,18 +32,32 @@ def restore_order_stock(order: Order) -> None:
     product_ids = sorted({item.product_id for item in order.items if item.product_id})
     if not product_ids:
         return
-    # Lock products in ascending ID order to avoid deadlocks with create_order.
-    query = (
+    # Lock products and sizes in ascending ID order to avoid deadlocks with create_order.
+    product_query = (
         db.session.query(Product)
         .filter(Product.id.in_(product_ids))
         .order_by(Product.id.asc())
     )
+    size_query = (
+        db.session.query(ProductSize)
+        .filter(ProductSize.product_id.in_(product_ids))
+        .order_by(ProductSize.id.asc())
+    )
     if db.engine.dialect.name == "postgresql":
-        query = query.with_for_update()
-    products_by_id = {product.id: product for product in query.all()}
+        product_query = product_query.with_for_update()
+        size_query = size_query.with_for_update()
+
+    products_by_id = {product.id: product for product in product_query.all()}
+    sizes_by_key = {
+        (row.product_id, row.size_label.lower()): row for row in size_query.all()
+    }
     for item in order.items:
         if item.product_id and item.product_id in products_by_id:
             products_by_id[item.product_id].stock += item.quantity
+            if item.size_label:
+                size_row = sizes_by_key.get((item.product_id, item.size_label.lower()))
+                if size_row is not None:
+                    size_row.stock += item.quantity
 
 
 def update_order_status(order: Order, new_status: str) -> Order:
@@ -226,23 +240,34 @@ def _validate_customer_payload(raw_customer: dict | None) -> dict:
     }
 
 
-def _validate_items_payload(raw_items: list | None) -> dict[int, int]:
+def _validate_items_payload(raw_items: list | None) -> dict[tuple[int, str | None], int]:
     if not isinstance(raw_items, list) or len(raw_items) == 0:
         raise OrderValidationError("At least one cart item is required.", field="items")
 
-    merged: dict[int, int] = {}
+    merged: dict[tuple[int, str | None], int] = {}
     for entry in raw_items:
         if not isinstance(entry, dict):
             raise OrderValidationError("Invalid cart item entry.", field="items")
         raw_id = entry.get("productId", entry.get("product_id"))
         raw_qty = entry.get("quantity")
+        raw_size = entry.get("size", entry.get("sizeLabel"))
 
         if isinstance(raw_id, bool) or not isinstance(raw_id, int) or raw_id <= 0:
             raise OrderValidationError("Each item must include a valid productId.", field="items")
         if isinstance(raw_qty, bool) or not isinstance(raw_qty, int) or raw_qty <= 0:
             raise OrderValidationError("Item quantity must be a positive integer.", field="items")
 
-        merged[raw_id] = merged.get(raw_id, 0) + raw_qty
+        clean_size: str | None = None
+        if raw_size is not None and str(raw_size).strip():
+            clean_size = str(raw_size).strip()[:20]
+
+        key = (raw_id, clean_size.lower() if clean_size else None)
+        # Preserve the canonical first-seen casing if caller repeats same line.
+        merged_key = (raw_id, None) if clean_size is None else next(
+            (existing for existing in merged if existing[0] == raw_id and (existing[1] or "").lower() == key[1]),
+            (raw_id, clean_size),
+        )
+        merged[merged_key] = merged.get(merged_key, 0) + raw_qty
 
     return merged
 
@@ -327,19 +352,34 @@ def create_order(payload: dict, config: dict) -> dict:
     if currency not in ("USD", "KHR"):
         raise OrderValidationError("currency must be 'USD' or 'KHR'.", field="currency")
 
-    product_ids = sorted(item_quantities.keys())
-    query = (
+    product_ids = sorted({product_id for product_id, _ in item_quantities.keys()})
+    product_query = (
         db.session.query(Product)
         .filter(Product.id.in_(product_ids))
         .order_by(Product.id.asc())
     )
+    size_query = (
+        db.session.query(ProductSize)
+        .filter(ProductSize.product_id.in_(product_ids))
+        .order_by(ProductSize.id.asc())
+    )
     if db.engine.dialect.name == "postgresql":
-        query = query.with_for_update()
+        product_query = product_query.with_for_update()
+        size_query = size_query.with_for_update()
 
-    products = query.all()
+    products = product_query.all()
     products_by_id = {product.id: product for product in products}
+    sizes_by_product: dict[int, dict[str, ProductSize]] = {}
+    for row in size_query.all():
+        sizes_by_product.setdefault(row.product_id, {})[row.size_label.lower()] = row
 
-    for product_id in product_ids:
+    ordered_keys = sorted(
+        item_quantities.keys(), key=lambda pair: (pair[0], (pair[1] or "").lower())
+    )
+    aggregate_qty: dict[int, int] = {}
+    resolved_lines: list[tuple[Product, ProductSize | None, int]] = []
+
+    for product_id, requested_size in ordered_keys:
         product = products_by_id.get(product_id)
         if product is None or product.status != "active":
             raise OrderValidationError(
@@ -347,19 +387,44 @@ def create_order(payload: dict, config: dict) -> dict:
                 status_code=400,
                 field="items",
             )
-        qty = item_quantities[product_id]
-        if product.stock < qty:
+        qty = item_quantities[(product_id, requested_size)]
+        product_sizes = sizes_by_product.get(product_id, {})
+        size_row: ProductSize | None = None
+
+        if product_sizes:
+            if not requested_size:
+                raise OrderValidationError(
+                    f"Please select a size for {product.title}.",
+                    status_code=400,
+                    field="items",
+                )
+            size_row = product_sizes.get(requested_size.lower())
+            if size_row is None:
+                raise OrderValidationError(
+                    f"Size '{requested_size}' is not available for {product.title}.",
+                    status_code=400,
+                    field="items",
+                )
+            if size_row.stock < qty:
+                raise OrderValidationError(
+                    f"Insufficient stock for {product.title} (size {size_row.size_label}, available: {size_row.stock}).",
+                    status_code=409,
+                    field="items",
+                )
+
+        next_total_qty = aggregate_qty.get(product_id, 0) + qty
+        if product.stock < next_total_qty:
             raise OrderValidationError(
                 f"Insufficient stock for {product.title} (available: {product.stock}).",
                 status_code=409,
                 field="items",
             )
+        aggregate_qty[product_id] = next_total_qty
+        resolved_lines.append((product, size_row, qty))
 
     subtotal = Decimal("0.00")
     order_items: list[OrderItem] = []
-    for product_id in product_ids:
-        product = products_by_id[product_id]
-        qty = item_quantities[product_id]
+    for product, size_row, qty in resolved_lines:
         unit_price = Decimal(str(product.price)).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
@@ -368,11 +433,14 @@ def create_order(payload: dict, config: dict) -> dict:
         )
         subtotal += line_total
         product.stock -= qty
+        if size_row is not None:
+            size_row.stock -= qty
         order_items.append(
             OrderItem(
                 product_id=product.id,
                 product_name=product.title,
                 product_thumbnail=product.image_url,
+                size_label=size_row.size_label if size_row is not None else None,
                 unit_price=unit_price,
                 quantity=qty,
                 line_total=line_total,
