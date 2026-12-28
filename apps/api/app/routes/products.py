@@ -3,6 +3,7 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import aliased, selectinload
 from app.extensions import db
 from app.models import Capsule, Category, Product
+from app.services.orders import expire_stale_khqr_orders
 
 products_bp = Blueprint("products", __name__, url_prefix="/api")
 
@@ -134,3 +135,203 @@ def list_capsules():
         )
 
     return jsonify({"capsules": payload}), 200
+
+
+@products_bp.post("/cart/validate")
+def validate_cart():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+        return jsonify({"error": "items must be a list"}), 400
+
+    expire_stale_khqr_orders()
+    raw_items = payload["items"]
+
+    product_ids = sorted(
+        {
+            item["productId"]
+            for item in raw_items
+            if isinstance(item, dict)
+            and isinstance(item.get("productId"), int)
+            and not isinstance(item.get("productId"), bool)
+        }
+    )
+
+    products_by_id: dict[int, Product] = {}
+    if product_ids:
+        products = (
+            db.session.query(Product)
+            .options(selectinload(Product.size_rows))
+            .filter(Product.id.in_(product_ids))
+            .all()
+        )
+        products_by_id = {p.id: p for p in products}
+
+    results = []
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            results.append(
+                {
+                    "productId": None,
+                    "size": None,
+                    "available": False,
+                    "reason": "missing",
+                    "livePrice": None,
+                    "availableStock": 0,
+                    "title": None,
+                }
+            )
+            continue
+
+        product_id = entry.get("productId")
+        raw_size = entry.get("size")
+        requested_size = (
+            str(raw_size).strip() if isinstance(raw_size, str) and raw_size.strip() else None
+        )
+        quantity = entry.get("quantity")
+
+        if (
+            not isinstance(product_id, int)
+            or isinstance(product_id, bool)
+            or product_id not in products_by_id
+        ):
+            results.append(
+                {
+                    "productId": product_id if isinstance(product_id, int) else None,
+                    "size": requested_size,
+                    "available": False,
+                    "reason": "missing",
+                    "livePrice": None,
+                    "availableStock": 0,
+                    "title": None,
+                }
+            )
+            continue
+
+        product = products_by_id[product_id]
+        live_price = float(product.price)
+
+        if product.status != "active":
+            results.append(
+                {
+                    "productId": product.id,
+                    "size": requested_size,
+                    "available": False,
+                    "reason": "inactive",
+                    "livePrice": live_price,
+                    "availableStock": 0,
+                    "title": product.title,
+                }
+            )
+            continue
+
+        if (
+            not isinstance(quantity, int)
+            or isinstance(quantity, bool)
+            or quantity <= 0
+        ):
+            results.append(
+                {
+                    "productId": product.id,
+                    "size": requested_size,
+                    "available": False,
+                    "reason": "invalid_quantity",
+                    "livePrice": live_price,
+                    "availableStock": product.stock,
+                    "title": product.title,
+                }
+            )
+            continue
+
+        size_rows = product.size_rows or []
+        if size_rows:
+            if not requested_size:
+                results.append(
+                    {
+                        "productId": product.id,
+                        "size": None,
+                        "available": False,
+                        "reason": "invalid_size",
+                        "livePrice": live_price,
+                        "availableStock": product.stock,
+                        "title": product.title,
+                    }
+                )
+                continue
+
+            matched = next(
+                (r for r in size_rows if r.size_label.lower() == requested_size.lower()),
+                None,
+            )
+            if matched is None:
+                results.append(
+                    {
+                        "productId": product.id,
+                        "size": requested_size,
+                        "available": False,
+                        "reason": "invalid_size",
+                        "livePrice": live_price,
+                        "availableStock": 0,
+                        "title": product.title,
+                    }
+                )
+                continue
+
+            available_stock = min(matched.stock, product.stock)
+            if available_stock < quantity:
+                results.append(
+                    {
+                        "productId": product.id,
+                        "size": matched.size_label,
+                        "available": False,
+                        "reason": "insufficient_stock",
+                        "livePrice": live_price,
+                        "availableStock": available_stock,
+                        "title": product.title,
+                    }
+                )
+                continue
+
+            results.append(
+                {
+                    "productId": product.id,
+                    "size": matched.size_label,
+                    "available": True,
+                    "reason": None,
+                    "livePrice": live_price,
+                    "availableStock": available_stock,
+                    "title": product.title,
+                }
+            )
+            continue
+
+        available_stock = product.stock
+        if available_stock < quantity:
+            results.append(
+                {
+                    "productId": product.id,
+                    "size": requested_size,
+                    "available": False,
+                    "reason": "insufficient_stock",
+                    "livePrice": live_price,
+                    "availableStock": available_stock,
+                    "title": product.title,
+                }
+            )
+            continue
+
+        results.append(
+            {
+                "productId": product.id,
+                "size": requested_size,
+                "available": True,
+                "reason": None,
+                "livePrice": live_price,
+                "availableStock": available_stock,
+                "title": product.title,
+            }
+        )
+
+    return (
+        jsonify({"items": results, "hasIssues": any(not r["available"] for r in results)}),
+        200,
+    )

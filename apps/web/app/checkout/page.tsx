@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { getCartLineKey } from "@/lib/cartKey";
 import { useAuth, DEMO_USERS } from "@/context/AuthContext";
-import type { KhqrPayload, Order, ShippingMethod } from "@/types";
+import type { ShippingMethod } from "@/types";
 import {
   validateCustomer,
   type ValidationErrors,
@@ -23,7 +23,6 @@ import {
   FREE_PP_SHIPPING_THRESHOLD,
 } from "@/lib/pricing";
 import OrderStepper from "@/components/OrderStepper";
-import KhqrPaymentPanel from "@/components/KhqrPaymentPanel";
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -31,11 +30,6 @@ export default function CheckoutPage() {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [pendingPayment, setPendingPayment] = useState<{
-    order: Order;
-    khqr: KhqrPayload;
-    receiptToken?: string;
-  } | null>(null);
 
   const {
     isLoaded,
@@ -69,10 +63,10 @@ export default function CheckoutPage() {
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (!isSubmitted && !pendingPayment && isLoaded && items.length === 0) {
+    if (!isSubmitted && isLoaded && items.length === 0) {
       router.replace("/cart");
     }
-  }, [isLoaded, items.length, isSubmitted, pendingPayment, router]);
+  }, [isLoaded, items.length, isSubmitted, router]);
 
   const activeShippingMethod: ShippingMethod =
     formData.cityProvince !== "Phnom Penh"
@@ -168,15 +162,6 @@ export default function CheckoutPage() {
       ? `/invoice/${orderId}?token=${encodeURIComponent(token)}`
       : `/invoice/${orderId}`;
 
-  const handleKhqrConfirmed = (updatedOrder: Order) => {
-    const token = pendingPayment?.receiptToken;
-    setIsSubmitted(true);
-    removeSelectedItems();
-    startTransition(() => {
-      router.push(buildInvoiceHref(updatedOrder.id, token));
-    });
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
@@ -245,23 +230,11 @@ export default function CheckoutPage() {
         currency: "USD",
       });
 
-      if (
-        (formData.paymentMethod || "khqr") === "khqr" &&
-        response.khqr
-      ) {
-        setPendingPayment({
-          order: response.order,
-          khqr: response.khqr,
-          receiptToken: response.receiptToken,
-        });
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      } else {
-        setIsSubmitted(true);
-        removeSelectedItems();
-        startTransition(() => {
-          router.push(buildInvoiceHref(response.order.id, response.receiptToken));
-        });
-      }
+      setIsSubmitted(true);
+      removeSelectedItems();
+      startTransition(() => {
+        router.push(buildInvoiceHref(response.order.id, response.receiptToken));
+      });
     } catch (err) {
       const message =
         err instanceof ApiError
@@ -274,7 +247,7 @@ export default function CheckoutPage() {
     }
   };
 
-  if (!isLoaded || (items.length === 0 && !isSubmitted && !pendingPayment)) {
+  if (!isLoaded || (items.length === 0 && !isSubmitted)) {
     return (
       <div className="mx-auto flex min-h-[50vh] max-w-7xl items-center justify-center px-4 py-16">
         <div className="flex flex-col items-center gap-3 text-ink-soft">
@@ -282,46 +255,6 @@ export default function CheckoutPage() {
           <p className="text-xs font-mono uppercase tracking-wider">
             Loading checkout...
           </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (pendingPayment) {
-    return (
-      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
-        <OrderStepper currentStep={2} />
-
-        <div className="text-center space-y-1">
-          <span className="type-label text-xs uppercase tracking-widest text-ink-soft block">
-            Order Saved · Awaiting KHQR Payment
-          </span>
-          <h1 className="type-display text-2xl sm:text-3xl font-semibold text-ink">
-            Complete Payment for {pendingPayment.order.id}
-          </h1>
-          <p className="text-xs font-mono text-ink-soft">
-            Your inventory is reserved. Complete the KHQR scan below to confirm
-            your order.
-          </p>
-        </div>
-
-        <KhqrPaymentPanel
-          order={pendingPayment.order}
-          khqr={pendingPayment.khqr}
-          receiptToken={pendingPayment.receiptToken}
-          onPaymentConfirmed={handleKhqrConfirmed}
-        />
-
-        <div className="text-center">
-          <Link
-            href={buildInvoiceHref(
-              pendingPayment.order.id,
-              pendingPayment.receiptToken
-            )}
-            className="text-xs font-mono text-ink-soft hover:text-ink underline underline-offset-4"
-          >
-            View Order Status Page &rarr;
-          </Link>
         </div>
       </div>
     );
