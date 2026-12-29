@@ -454,9 +454,9 @@ export default function Header() {
             {isAuthLoaded && user ? (
               <div className="relative group shrink-0">
                 <Link
-                  href="/login"
+                  href="/account"
                   className="shrink-0 whitespace-nowrap flex items-center gap-1.5 border border-border bg-paper px-2.5 py-1 text-xs text-ink shadow-sm hover:border-ink transition-colors"
-                  title="View Account Profile"
+                  title="My Account and Orders"
                 >
                   <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-ink text-paper text-[9px] font-mono font-semibold">
                     {user.name.charAt(0)}
@@ -1206,6 +1206,13 @@ export default function Header() {
                 className="block py-2 text-xs font-semibold uppercase tracking-wider text-ink"
               >
                 Editorial Lookbook
+              </Link>
+              <Link
+                href={user ? "/account" : "/login"}
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="block py-2 text-xs font-semibold uppercase tracking-wider text-ink"
+              >
+                {user ? "My Account & Orders" : "Sign In / Register"}
               </Link>
               <Link
                 href="/orders/track"
