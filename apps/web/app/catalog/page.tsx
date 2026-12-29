@@ -1,5 +1,7 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { serverGetProducts } from "@/lib/api";
+import { buildBreadcrumbJsonLd, serializeJsonLd } from "@/lib/seo";
 import CatalogClient from "@/components/CatalogClient";
 import type {
   Audience,
@@ -9,12 +11,6 @@ import type {
 } from "@/types";
 
 export const dynamic = "force-dynamic";
-
-export const metadata = {
-  title: "All Products - Clothes™ Cambodia",
-  description:
-    "Browse our complete collection of essentials, knitwear, footwear, and accessories with nationwide Cambodia delivery.",
-};
 
 const VALID_AUDIENCES: Audience[] = ["all", "men", "women", "kids", "unisex"];
 const VALID_DEPARTMENTS: Department[] = [
@@ -36,12 +32,13 @@ function firstParam(
   return value;
 }
 
-export default async function CatalogPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const params = await searchParams;
+function formatLabel(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function parseCatalogParams(
+  params: Record<string, string | string[] | undefined>
+) {
   const rawAudience = (firstParam(params.audience) || "").trim().toLowerCase();
   const rawDept = (
     firstParam(params.dept) ||
@@ -73,6 +70,80 @@ export default async function CatalogPage({
       : "featured",
   };
 
+  return { initialFilters, rawCapsule };
+}
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<Metadata> {
+  const { initialFilters } = parseCatalogParams(await searchParams);
+
+  const canonicalParams = new URLSearchParams();
+  if (initialFilters.audience !== "all") {
+    canonicalParams.set("audience", initialFilters.audience);
+  }
+  if (initialFilters.department !== "all") {
+    canonicalParams.set("dept", initialFilters.department);
+  }
+  if (initialFilters.subcategory !== "all") {
+    canonicalParams.set("subcategory", initialFilters.subcategory);
+  }
+  const canonicalQuery = canonicalParams.toString();
+  const canonicalPath = canonicalQuery
+    ? `/catalog?${canonicalQuery}`
+    : "/catalog";
+
+  const titleParts: string[] = [];
+  if (initialFilters.audience !== "all") {
+    titleParts.push(formatLabel(initialFilters.audience));
+  }
+  if (initialFilters.subcategory !== "all") {
+    titleParts.push(formatLabel(initialFilters.subcategory));
+  } else if (initialFilters.department !== "all") {
+    titleParts.push(formatLabel(initialFilters.department));
+  }
+
+  const pageTitle = initialFilters.q
+    ? `Search: ${initialFilters.q}`
+    : titleParts.length > 0
+      ? `${titleParts.join(" ")} Catalog`
+      : "All Products";
+
+  const description =
+    "Browse curated essentials, knitwear, footwear, and accessories with Phnom Penh express delivery and nationwide Cambodia shipping.";
+
+  return {
+    title: pageTitle,
+    description,
+    alternates: {
+      canonical: canonicalPath,
+    },
+    robots: initialFilters.q
+      ? { index: false, follow: true }
+      : { index: true, follow: true },
+    openGraph: {
+      title: pageTitle,
+      description,
+      url: canonicalPath,
+      type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: pageTitle,
+      description,
+    },
+  };
+}
+
+export default async function CatalogPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { initialFilters, rawCapsule } = parseCatalogParams(await searchParams);
+
   const products = await serverGetProducts({
     q: initialFilters.q || undefined,
     audience:
@@ -89,8 +160,19 @@ export default async function CatalogPage({
     sort: initialFilters.sort,
   });
 
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "Store Catalog", path: "/catalog" },
+  ]);
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: serializeJsonLd(breadcrumbJsonLd),
+        }}
+      />
       <nav
         aria-label="Breadcrumb"
         className="mb-4 flex items-center gap-2 text-xs font-mono text-ink-soft"
