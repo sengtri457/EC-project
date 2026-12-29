@@ -331,7 +331,12 @@ def get_order_by_code(order_code: str) -> Order | None:
     return db.session.query(Order).filter_by(order_code=order_code).first()
 
 
-def create_order(payload: dict, config: dict) -> dict:
+def create_order(
+    payload: dict,
+    config: dict,
+    *,
+    authenticated_customer: Customer | None = None,
+) -> dict:
     if not isinstance(payload, dict):
         raise OrderValidationError("Request body must be a JSON object.")
 
@@ -452,11 +457,21 @@ def create_order(payload: dict, config: dict) -> dict:
         customer_data["shipping_method"],
         customer_data["city_province"],
     )
-    customer = _upsert_customer(customer_data)
+    customer = (
+        authenticated_customer
+        if authenticated_customer is not None
+        else _upsert_customer(customer_data)
+    )
 
     order_code = _generate_unique_order_code()
     payment_method = customer_data["payment_method"]
     now = datetime.now(timezone.utc)
+    order_created_at = now
+    if authenticated_customer is not None and authenticated_customer.registered_at is not None:
+        reg_at = authenticated_customer.registered_at
+        reg_utc = reg_at.astimezone(timezone.utc) if reg_at.tzinfo else reg_at.replace(tzinfo=timezone.utc)
+        if order_created_at < reg_utc:
+            order_created_at = reg_utc
 
     if payment_method == "khqr":
         order_status = "pending_payment"
@@ -497,6 +512,7 @@ def create_order(payload: dict, config: dict) -> dict:
         tax=totals["tax"],
         total=totals["total"],
         total_khr=totals["total_khr"],
+        created_at=order_created_at,
     )
     order.items.extend(order_items)
 
