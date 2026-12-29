@@ -200,7 +200,7 @@ export default function InvoiceClient({
             <div className="relative h-12 w-14 shrink-0 bg-canvas/60 p-1 border border-border flex items-center justify-center">
               <Image
                 src="/images/logoDevs.png"
-                alt="Clothes Brand Logo"
+                alt="ClothesDev Logo"
                 fill
                 sizes="56px"
                 className="object-contain p-1"
@@ -210,13 +210,7 @@ export default function InvoiceClient({
             <div>
               <div className="flex items-baseline gap-2">
                 <span className="type-display text-2xl font-bold tracking-tight text-ink">
-                  Clothes
-                  <span className="text-xs align-super font-sans text-ink-soft">
-                    ™
-                  </span>
-                </span>
-                <span className="text-xs font-mono tracking-widest text-ink-soft uppercase">
-                  Apparel Co.
+                  ClothesDev
                 </span>
               </div>
               <p className="text-xs text-ink-soft tracking-wide font-mono mt-0.5">
@@ -400,7 +394,7 @@ export default function InvoiceClient({
                 reach our team via Telegram or telephone.
               </p>
               <p className="text-[10px] text-ink-soft pt-1">
-                Clothes™ Cambodia &bull; Contact: 012 345 678 &bull; Telegram:
+                ClothesDev &bull; Contact: 012 345 678 &bull; Telegram:
                 @clothescambodia
               </p>
             </div>
@@ -449,7 +443,7 @@ export default function InvoiceClient({
           </Link>
 
           <div className="text-[11px] font-mono text-ink-soft">
-            Clothes™ Apparel Co. &bull; Phnom Penh, Cambodia
+            ClothesDev &bull; Phnom Penh, Cambodia
           </div>
         </div>
       </div>

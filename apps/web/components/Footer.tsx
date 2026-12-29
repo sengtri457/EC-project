@@ -30,14 +30,14 @@ export default function Footer() {
               <div className="relative h-9 w-12 shrink-0">
                 <Image
                   src="/images/logoDevs.png"
-                  alt="Clothes™ Logo"
+                  alt="ClothesDev Logo"
                   fill
                   sizes="48px"
                   className="object-contain brightness-0 invert opacity-95"
                 />
               </div>
               <span className="type-label text-sm tracking-widest text-paper/80">
-                CLOTHES™ CAMBODIA
+                CLOTHESDEV CAMBODIA
               </span>
             </div>
 
@@ -314,7 +314,7 @@ export default function Footer() {
           {/* Copyright & Local Hub Attribution */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <p className="text-paper/80 font-mono text-[11px]">
-              © {new Date().getFullYear()} Clothes™ Cambodia. All Rights Reserved.
+              © {new Date().getFullYear()} ClothesDev. All Rights Reserved.
             </p>
             <span className="hidden sm:inline text-paper/30">•</span>
             <span className="text-[11px] text-paper/50">

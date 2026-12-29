@@ -22,7 +22,7 @@ def build_config() -> dict:
         "PERMANENT_SESSION_LIFETIME": timedelta(hours=12),
         "CORS_ORIGINS": cors_origins,
         "BAKONG_ACCOUNT_ID": os.getenv("BAKONG_ACCOUNT_ID", "clothes_shop@aclb"),
-        "BAKONG_MERCHANT_NAME": os.getenv("BAKONG_MERCHANT_NAME", "Clothes Shop"),
+        "BAKONG_MERCHANT_NAME": os.getenv("BAKONG_MERCHANT_NAME", "ClothesDev"),
         "BAKONG_MERCHANT_CITY": os.getenv("BAKONG_MERCHANT_CITY", "Phnom Penh"),
         "BAKONG_API_BASE_URL": os.getenv("BAKONG_API_BASE_URL", "https://api-bakong.nbc.gov.kh"),
         "BAKONG_API_TOKEN": os.getenv("BAKONG_API_TOKEN", ""),

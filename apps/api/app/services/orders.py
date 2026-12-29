@@ -318,7 +318,7 @@ def build_khqr_payload_for_order(order: Order, config: dict) -> dict | None:
         "md5": payment.khqr_md5,
         "amount": amount,
         "currency": payment.currency,
-        "merchant_name": config.get("BAKONG_MERCHANT_NAME", "Clothes Shop"),
+        "merchant_name": config.get("BAKONG_MERCHANT_NAME", "ClothesDev"),
         "merchant_city": config.get("BAKONG_MERCHANT_CITY", "Phnom Penh"),
         "bakong_account_id": config.get("BAKONG_ACCOUNT_ID", "clothes_shop@aclb"),
         "bill_number": order.order_code,
@@ -523,7 +523,7 @@ def create_order(
         khqr_amount = totals["total_khr"] if currency == "KHR" else totals["total"]
         generated = generate_khqr(
             bakong_account_id=config.get("BAKONG_ACCOUNT_ID", "clothes_shop@aclb"),
-            merchant_name=config.get("BAKONG_MERCHANT_NAME", "Clothes Shop"),
+            merchant_name=config.get("BAKONG_MERCHANT_NAME", "ClothesDev"),
             merchant_city=config.get("BAKONG_MERCHANT_CITY", "Phnom Penh"),
             amount=khqr_amount,
             currency=currency,

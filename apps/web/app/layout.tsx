@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(getSiteOrigin()),
   title: {
     default: SITE_DEFAULT_TITLE,
-    template: "%s | Clothes™ Cambodia",
+    template: "%s | ClothesDev",
   },
   description: SITE_DEFAULT_DESCRIPTION,
   openGraph: {

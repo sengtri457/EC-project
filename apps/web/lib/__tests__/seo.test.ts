@@ -52,7 +52,7 @@ describe("seo helpers", () => {
   it("builds valid Organization, WebSite, Product, and BreadcrumbList schema", () => {
     const org = buildOrganizationJsonLd();
     expect(org["@type"]).toBe("Organization");
-    expect(org.name).toBe("Clothes™ Cambodia");
+    expect(org.name).toBe("ClothesDev");
 
     const site = buildWebSiteJsonLd();
     expect(site["@type"]).toBe("WebSite");

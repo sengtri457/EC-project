@@ -57,7 +57,7 @@ export default function AdminLoginPage() {
       <div className="border-2 border-ink bg-paper p-7 sm:p-9 shadow-sm">
         <div className="border-b border-border pb-5">
           <p className="type-label text-[11px] tracking-widest text-terracotta">
-            Clothes™ Operations
+            ClothesDev Operations
           </p>
           <h1 className="type-display mt-2 text-3xl text-ink">Admin Sign In</h1>
           <p className="mt-2 text-xs text-ink-soft leading-relaxed">

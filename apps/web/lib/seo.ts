@@ -1,8 +1,7 @@
 import type { Product } from "@/types";
 
-export const SITE_NAME = "Clothes™ Cambodia";
-export const SITE_DEFAULT_TITLE =
-  "Clothes™ Accessible Conscious Luxury | Minimalism in Everyday Wear";
+export const SITE_NAME = "ClothesDev";
+export const SITE_DEFAULT_TITLE = "ClothesDev | Minimalism in Everyday Wear";
 export const SITE_DEFAULT_DESCRIPTION =
   "Curated wardrobe essentials crafted from breathable sustainable fabrics for everyday wear, with Phnom Penh express delivery and Bakong KHQR checkout.";
 

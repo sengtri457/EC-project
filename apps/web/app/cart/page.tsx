@@ -239,7 +239,7 @@ export default function CartPage() {
             </Link>
 
             <span className="text-[11px] text-ink-soft font-mono">
-              Clothes™ Cambodia Delivery
+              ClothesDev Cambodia Delivery
             </span>
           </div>
         </div>

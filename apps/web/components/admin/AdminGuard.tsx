@@ -152,7 +152,7 @@ export default function AdminGuard({ children }: AdminGuardProps) {
               className="flex items-center gap-2 shrink-0 hover:opacity-90 transition-opacity"
             >
               <span className="type-display text-sm sm:text-base tracking-wider text-paper">
-                CLOTHES™
+                CLOTHESDEV
               </span>
               <span className="rounded-xs bg-terracotta px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-widest text-paper">
                 Admin
