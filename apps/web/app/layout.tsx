@@ -27,13 +27,21 @@ export const metadata: Metadata = {
     url: "/",
     title: SITE_DEFAULT_TITLE,
     description: SITE_DEFAULT_DESCRIPTION,
-    images: [{ url: "/images/logoDevs.png", alt: SITE_NAME }],
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        type: "image/png",
+        alt: SITE_DEFAULT_TITLE,
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: SITE_DEFAULT_TITLE,
     description: SITE_DEFAULT_DESCRIPTION,
-    images: ["/images/logoDevs.png"],
+    images: ["/opengraph-image"],
   },
   icons: {
     icon: [

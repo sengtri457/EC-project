@@ -7,6 +7,7 @@ const apiInternalUrl = (
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, "../.."),
+  serverExternalPackages: ["sharp"],
   images: {
     // Admin-managed product images accept external URLs; unoptimized disables Next's proxy fetcher.
     unoptimized: true,

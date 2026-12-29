@@ -7,11 +7,13 @@ import {
   buildBreadcrumbJsonLd,
   buildOrganizationJsonLd,
   buildProductJsonLd,
+  buildProductSeoTitle,
   buildWebSiteJsonLd,
   getSiteOrigin,
   serializeJsonLd,
   toAbsoluteUrl,
 } from "../seo";
+import { loadImageAsPngDataUri } from "../ogImage";
 import type { Product } from "@/types";
 
 const readWeb = (rel: string) =>
@@ -68,6 +70,16 @@ describe("seo helpers", () => {
     const outOfStock = buildProductJsonLd({ ...sampleProduct, stock: 0 });
     expect(outOfStock.offers.availability).toBe("https://schema.org/OutOfStock");
 
+    expect(prod.offers.shippingDetails.shippingRate.value).toBe("0.00");
+    expect(prod.offers.shippingDetails.shippingDestination.addressCountry).toBe(
+      "KH"
+    );
+    expect(prod.offers.hasMerchantReturnPolicy.merchantReturnDays).toBe(7);
+    expect(prod.offers.hasMerchantReturnPolicy.applicableCountry).toBe("KH");
+
+    const lowPrice = buildProductJsonLd({ ...sampleProduct, price: 18 });
+    expect(lowPrice.offers.shippingDetails.shippingRate.value).toBe("1.50");
+
     const crumbs = buildBreadcrumbJsonLd([
       { name: "Home", path: "/" },
       { name: "Catalog", path: "/catalog" },
@@ -75,6 +87,48 @@ describe("seo helpers", () => {
     expect(crumbs["@type"]).toBe("BreadcrumbList");
     expect(crumbs.itemListElement).toHaveLength(2);
     expect(crumbs.itemListElement[0].position).toBe(1);
+  });
+
+  it("builds descriptive product SEO titles within recommended SERP length", () => {
+    const shortProd: Product = {
+      ...sampleProduct,
+      title: "Raw Denim Jacket",
+      audience: "men",
+      category: "Clothes",
+    };
+    const shortInner = buildProductSeoTitle(shortProd);
+    const shortFull = `${shortInner} | ClothesDev`;
+    expect(shortInner).toContain("Men's");
+    expect(shortFull.length).toBeGreaterThanOrEqual(45);
+    expect(shortFull.length).toBeLessThanOrEqual(62);
+
+    const longTitle = "Heavyweight Organic Cotton Utility Field Jacket";
+    expect(
+      buildProductSeoTitle({ ...sampleProduct, title: longTitle })
+    ).toBe(longTitle);
+
+    const duplicateCategory = buildProductSeoTitle({
+      ...sampleProduct,
+      title: "Heavyweight Oversized Cotton Hoodie",
+      audience: "unisex",
+      category: "Hoodies",
+    });
+    expect(duplicateCategory.toLowerCase().match(/hoodie/g)).toHaveLength(1);
+  });
+});
+
+describe("OpenGraph PNG conversion", () => {
+  it("converts local WebP assets to PNG data URIs and rejects unsafe paths", async () => {
+    const uri = await loadImageAsPngDataUri("/collection/ctrl-blazer.webp");
+    expect(uri).not.toBeNull();
+    expect(uri?.startsWith("data:image/png;base64,")).toBe(true);
+    const raw = Buffer.from((uri || "").split(",")[1], "base64");
+    expect(raw.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    expect(await loadImageAsPngDataUri("/../../package.json")).toBeNull();
+    expect(
+      await loadImageAsPngDataUri("/collection/does-not-exist.webp")
+    ).toBeNull();
   });
 });
 
@@ -130,5 +184,30 @@ describe("static SEO hygiene", () => {
     expect(readWeb("app/products/[id]/page.tsx")).toContain(
       "application/ld+json"
     );
+  });
+
+  it("configures 1200x630 PNG OpenGraph cards, siteName, and public ISR caching", () => {
+    const rootOg = readWeb("app/opengraph-image.tsx");
+    const productOg = readWeb("app/products/[id]/opengraph-image.tsx");
+    for (const src of [rootOg, productOg]) {
+      expect(src).toContain("width: 1200");
+      expect(src).toContain("height: 630");
+      expect(src).toContain('"image/png"');
+    }
+
+    const productPage = readWeb("app/products/[id]/page.tsx");
+    expect(productPage).toContain("export const revalidate = 60");
+    expect(productPage).toContain("siteName: SITE_NAME");
+    expect(productPage).toContain('locale: "en_US"');
+
+    const catalogPage = readWeb("app/catalog/page.tsx");
+    expect(catalogPage).toContain("siteName: SITE_NAME");
+    expect(catalogPage).toContain('locale: "en_US"');
+    expect(catalogPage).toContain('"/opengraph-image"');
+
+    const api = readWeb("lib/api.ts");
+    expect(api).toContain("revalidate: 60");
+    const orderFnSlice = api.slice(api.indexOf("export async function serverGetOrderByCode"));
+    expect(orderFnSlice.slice(0, 600)).toContain('cache: "no-store"');
   });
 });
