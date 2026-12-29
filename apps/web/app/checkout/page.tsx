@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { getCartLineKey } from "@/lib/cartKey";
-import { useAuth, DEMO_USERS } from "@/context/AuthContext";
+import { useAuth, SAMPLE_CHECKOUT_ADDRESSES } from "@/context/AuthContext";
 import type { ShippingMethod } from "@/types";
 import {
   validateCustomer,
@@ -38,7 +38,8 @@ export default function CheckoutPage() {
     selectedSubtotal: subtotal,
     removeSelectedItems,
   } = useCart();
-  const { user, loginWithDemo } = useAuth();
+  const { user, isLoaded: isAuthLoaded } = useAuth();
+  const prefilledRef = useRef(false);
 
   const [formData, setFormData] = useState<CheckoutFormState>({
     name: "",
@@ -135,24 +136,52 @@ export default function CheckoutPage() {
     setErrors({});
   };
 
-  const handleApplyDemoProfile = (demoIndex: number) => {
-    const demo = DEMO_USERS[demoIndex];
-    if (!demo) return;
-    loginWithDemo(demoIndex);
-    const cityProvince = demo.address?.cityProvince || "Phnom Penh";
+  useEffect(() => {
+    if (!isAuthLoaded || !user || prefilledRef.current) return;
+    prefilledRef.current = true;
+    const cityProvince = user.address?.cityProvince || "Phnom Penh";
     setFormData((prev) => ({
       ...prev,
-      name: demo.name,
-      email: demo.email,
-      phone: demo.phone || "",
-      telegram: demo.telegram || "",
-      cityProvince,
-      khanDistrict: demo.address?.khanDistrict || "",
-      sangkatCommune: demo.address?.sangkatCommune || "",
-      streetAddress: demo.address?.streetAddress || "",
-      landmark: demo.address?.landmark || "",
+      name: prev.name || user.name,
+      email: prev.email || user.email,
+      phone: prev.phone || user.phone || "",
+      telegram: prev.telegram || user.telegram || "",
+      cityProvince: user.address?.cityProvince ? cityProvince : prev.cityProvince,
+      khanDistrict:
+        user.address?.khanDistrict ||
+        (cityProvince === "Phnom Penh" ? prev.khanDistrict : ""),
+      sangkatCommune: prev.sangkatCommune || user.address?.sangkatCommune || "",
+      streetAddress:
+        prev.streetAddress ||
+        user.address?.streetAddress ||
+        user.address?.street ||
+        "",
+      landmark: prev.landmark || user.address?.landmark || "",
       shippingMethod:
-        cityProvince === "Phnom Penh" ? "phnom_penh_express" : "provincial",
+        user.address?.cityProvince && cityProvince !== "Phnom Penh"
+          ? "provincial"
+          : prev.shippingMethod,
+    }));
+  }, [isAuthLoaded, user]);
+
+  const handleApplySampleAddress = (index: number) => {
+    const sample = SAMPLE_CHECKOUT_ADDRESSES[index];
+    if (!sample) return;
+    setFormData((prev) => ({
+      ...prev,
+      name: sample.name,
+      email: sample.email,
+      phone: sample.phone,
+      telegram: sample.telegram,
+      cityProvince: sample.cityProvince,
+      khanDistrict: sample.khanDistrict,
+      sangkatCommune: sample.sangkatCommune,
+      streetAddress: sample.streetAddress,
+      landmark: sample.landmark,
+      shippingMethod:
+        sample.cityProvince === "Phnom Penh"
+          ? "phnom_penh_express"
+          : "provincial",
     }));
     setErrors({});
   };
@@ -306,22 +335,22 @@ export default function CheckoutPage() {
               onClick={handleAutofillAccount}
               className="border border-ink bg-canvas px-3 py-1.5 text-[11px] font-mono text-ink hover:bg-paper transition-all cursor-pointer"
             >
-              Autofill Account Details
+              Fill from Saved Profile
             </button>
           )}
           <button
             type="button"
-            onClick={() => handleApplyDemoProfile(0)}
+            onClick={() => handleApplySampleAddress(0)}
             className="border border-border bg-canvas px-3 py-1.5 text-[11px] font-mono text-ink hover:border-ink hover:bg-paper transition-all cursor-pointer"
           >
-            Sophea (Phnom Penh - BKK1)
+            Sample: Phnom Penh (BKK1)
           </button>
           <button
             type="button"
-            onClick={() => handleApplyDemoProfile(1)}
+            onClick={() => handleApplySampleAddress(1)}
             className="border border-border bg-canvas px-3 py-1.5 text-[11px] font-mono text-ink hover:border-ink hover:bg-paper transition-all cursor-pointer"
           >
-            Vireak (Siem Reap - Wat Bo)
+            Sample: Siem Reap (Wat Bo)
           </button>
           {!user && (
             <Link

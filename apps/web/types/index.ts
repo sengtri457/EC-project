@@ -302,10 +302,43 @@ export type UserAddress = {
 };
 
 export type User = {
-  id: string;
+  id: number | string;
   name: string;
   email: string;
   phone?: string;
+  telegram?: string | null;
+  registeredAt?: string | null;
+  address?: UserAddress | null;
+};
+
+export type CustomerRegisterPayload = {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
   telegram?: string;
-  address?: UserAddress;
+  address?: Partial<UserAddress> | null;
+};
+
+export type CustomerProfilePayload = {
+  name?: string;
+  phone?: string;
+  telegram?: string;
+  address?: Partial<UserAddress> | null;
+};
+
+export type CustomerOrdersSummary = {
+  total: number;
+  pendingPayment: number;
+  active: number;
+  delivered: number;
+};
+
+export type CustomerOrdersResponse = {
+  orders: Order[];
+  summary: CustomerOrdersSummary;
+  total: number;
+  page: number;
+  perPage: number;
+  pages: number;
 };

@@ -1,139 +1,156 @@
 "use client";
 
-import React, { createContext, useContext, useReducer, useEffect } from "react";
-import { User } from "@/types";
-import { getStorageItem, setStorageItem, removeStorageItem } from "@/lib/storage";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import {
+  customerLogin,
+  customerLogout,
+  customerMe,
+  customerRegister,
+  customerUpdateProfile,
+} from "@/lib/api";
+import { removeStorageItem } from "@/lib/storage";
+import type {
+  CustomerProfilePayload,
+  CustomerRegisterPayload,
+  User,
+} from "@/types";
 
-const AUTH_USER_KEY = "clothes_auth_user";
-
-export const DEMO_USERS: User[] = [
+// Pure optional form-fill presets for checkout testing; never used for auth.
+export const SAMPLE_CHECKOUT_ADDRESSES: Array<{
+  label: string;
+  name: string;
+  email: string;
+  phone: string;
+  telegram: string;
+  cityProvince: string;
+  khanDistrict: string;
+  sangkatCommune: string;
+  streetAddress: string;
+  landmark: string;
+}> = [
   {
-    id: "usr-sophea",
+    label: "Sophea (Phnom Penh - BKK1)",
     name: "Sophea Chan",
     email: "sophea.chan@gmail.com",
     phone: "012889977",
     telegram: "@sopheachan",
-    address: {
-      cityProvince: "Phnom Penh",
-      khanDistrict: "Chamkarmon",
-      sangkatCommune: "Boeung Keng Kang 1 (BKK1)",
-      streetAddress: "House #42, Street 310",
-      landmark: "Near Brown Coffee BKK57",
-      country: "Cambodia",
-    },
+    cityProvince: "Phnom Penh",
+    khanDistrict: "Boeng Keng Kang (BKK)",
+    sangkatCommune: "Boeung Keng Kang 1",
+    streetAddress: "House #42, Street 310",
+    landmark: "Near Brown Coffee BKK57",
   },
   {
-    id: "usr-vireak",
+    label: "Vireak (Siem Reap - Wat Bo)",
     name: "Vireak Roth",
     email: "vireak.roth@outlook.com",
     phone: "098554433",
     telegram: "@vireak_sr",
-    address: {
-      cityProvince: "Siem Reap",
-      khanDistrict: "Krong Siem Reap",
-      sangkatCommune: "Sala Kamreuk",
-      streetAddress: "St. 07, Wat Bo Village",
-      landmark: "Behind Wat Bo Temple",
-      country: "Cambodia",
-    },
+    cityProvince: "Siem Reap",
+    khanDistrict: "Krong Siem Reap",
+    sangkatCommune: "Sala Kamreuk",
+    streetAddress: "St. 07, Wat Bo Village",
+    landmark: "Behind Wat Bo Temple",
   },
 ];
 
 interface AuthContextType {
   user: User | null;
   isLoaded: boolean;
-  login: (email: string, name?: string) => Promise<{ success: boolean; message?: string }>;
-  loginWithDemo: (demoIndex?: number) => void;
-  logout: () => void;
-  updateUser: (updatedUser: Partial<User>) => void;
+  login: (email: string, password: string) => Promise<User>;
+  register: (payload: CustomerRegisterPayload) => Promise<User>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<User | null>;
+  updateProfile: (payload: CustomerProfilePayload) => Promise<User>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-type AuthState = {
-  user: User | null;
-  isLoaded: boolean;
-};
-
-type AuthAction =
-  | { type: "LOAD"; payload: User | null }
-  | { type: "SET_USER"; payload: User }
-  | { type: "LOGOUT" };
-
-function authReducer(state: AuthState, action: AuthAction): AuthState {
-  switch (action.type) {
-    case "LOAD":
-      return { user: action.payload, isLoaded: true };
-    case "SET_USER":
-      return { ...state, user: action.payload };
-    case "LOGOUT":
-      return { ...state, user: null };
-    default:
-      return state;
-  }
-}
-
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(authReducer, {
-    user: null,
-    isLoaded: false,
-  });
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
 
-  useEffect(() => {
-    const saved = getStorageItem<User | null>(AUTH_USER_KEY, null);
-    dispatch({ type: "LOAD", payload: saved });
+  const refreshUser = useCallback(async () => {
+    try {
+      const current = await customerMe();
+      setUser(current);
+      return current;
+    } catch {
+      setUser(null);
+      return null;
+    }
   }, []);
 
-  const login = async (email: string, name?: string) => {
-    const foundDemo = DEMO_USERS.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-    const targetUser: User = foundDemo || {
-      id: `usr-${Date.now().toString(36)}`,
-      name: name?.trim() || email.split("@")[0].replace(/[._]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-      email: email.trim().toLowerCase(),
-      phone: "012000000",
-      telegram: "",
-      address: {
-        cityProvince: "Phnom Penh",
-        khanDistrict: "Daun Penh",
-        sangkatCommune: "Phsar Thmey",
-        streetAddress: "",
-        landmark: "",
-        country: "Cambodia",
-      },
+  useEffect(() => {
+    // Drop legacy mock profile storage from before DB-backed accounts shipped.
+    removeStorageItem("clothes_auth_user");
+    let cancelled = false;
+    customerMe()
+      .then((current) => {
+        if (!cancelled) {
+          setUser(current);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoaded(true);
+        }
+      });
+    return () => {
+      cancelled = true;
     };
+  }, []);
 
-    dispatch({ type: "SET_USER", payload: targetUser });
-    setStorageItem(AUTH_USER_KEY, targetUser);
-    return { success: true };
-  };
+  const login = useCallback(async (email: string, password: string) => {
+    const signedIn = await customerLogin(email, password);
+    setUser(signedIn);
+    return signedIn;
+  }, []);
 
-  const loginWithDemo = (demoIndex = 0) => {
-    const target = DEMO_USERS[demoIndex] || DEMO_USERS[0];
-    dispatch({ type: "SET_USER", payload: target });
-    setStorageItem(AUTH_USER_KEY, target);
-  };
+  const register = useCallback(async (payload: CustomerRegisterPayload) => {
+    const created = await customerRegister(payload);
+    setUser(created);
+    return created;
+  }, []);
 
-  const logout = () => {
-    dispatch({ type: "LOGOUT" });
-    removeStorageItem(AUTH_USER_KEY);
-  };
+  const logout = useCallback(async () => {
+    try {
+      await customerLogout();
+    } finally {
+      setUser(null);
+    }
+  }, []);
 
-  const updateUser = (updatedFields: Partial<User>) => {
-    if (!state.user) return;
-    const nextUser = { ...state.user, ...updatedFields };
-    dispatch({ type: "SET_USER", payload: nextUser });
-    setStorageItem(AUTH_USER_KEY, nextUser);
-  };
+  const updateProfile = useCallback(
+    async (payload: CustomerProfilePayload) => {
+      const updated = await customerUpdateProfile(payload);
+      setUser(updated);
+      return updated;
+    },
+    []
+  );
 
   return (
     <AuthContext.Provider
       value={{
-        user: state.user,
-        isLoaded: state.isLoaded,
+        user,
+        isLoaded,
         login,
-        loginWithDemo,
+        register,
         logout,
-        updateUser,
+        refreshUser,
+        updateProfile,
       }}
     >
       {children}
