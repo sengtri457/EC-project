@@ -284,3 +284,36 @@ def test_check_constraints_reject_invalid_values(app):
     with pytest.raises(IntegrityError):
         db.session.commit()
     db.session.rollback()
+
+
+def test_customer_password_hashing_and_profile_serialization(app):
+    customer = Customer(
+        full_name="Sophea Chan",
+        email="sophea@example.com",
+        phone="012345678",
+        telegram="@sopheachan",
+        default_city_province="Phnom Penh",
+        default_khan_district="Boeng Keng Kang (BKK)",
+        default_sangkat_commune="Boeung Keng Kang 1",
+        default_street_address="House #42, St 310",
+        default_landmark="Near Brown Coffee",
+    )
+    db.session.add(customer)
+    db.session.commit()
+
+    assert customer.has_account is False
+    assert customer.check_password("Secret123!") is False
+
+    customer.set_password("Secret123!")
+    db.session.commit()
+
+    assert customer.has_account is True
+    assert customer.check_password("Secret123!") is True
+    assert customer.check_password("WrongPass!") is False
+
+    data = customer.to_dict(include_address=True)
+    assert "password_hash" not in data
+    assert "passwordHash" not in data
+    assert data["address"]["cityProvince"] == "Phnom Penh"
+    assert data["address"]["streetAddress"] == "House #42, St 310"
+    assert data["address"]["country"] == "Cambodia"

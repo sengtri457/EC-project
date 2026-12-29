@@ -7,10 +7,14 @@ import {
   CartValidationResponse,
   CreateOrderPayload,
   CreateOrderResponse,
+  CustomerOrdersResponse,
+  CustomerProfilePayload,
+  CustomerRegisterPayload,
   KhqrVerifyResponse,
   Order,
   Product,
   ProductQueryFilters,
+  User,
 } from "@/types";
 
 export class ApiError extends Error {
@@ -245,6 +249,76 @@ export async function confirmDemoKhqr(
     `/api/orders/${encodeURIComponent(orderCode)}/khqr/confirm-demo${buildReceiptTokenQuery(token)}`,
     { method: "POST" }
   );
+}
+
+export async function customerRegister(
+  payload: CustomerRegisterPayload
+): Promise<User> {
+  const data = await clientFetch<{ user: User }>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return data.user;
+}
+
+export async function customerLogin(
+  email: string,
+  password: string
+): Promise<User> {
+  const data = await clientFetch<{ user: User }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  return data.user;
+}
+
+export async function customerLogout(): Promise<void> {
+  await clientFetch<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+}
+
+export async function customerMe(): Promise<User | null> {
+  try {
+    const data = await clientFetch<{ user: User }>("/api/auth/me");
+    return data.user;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function customerUpdateProfile(
+  payload: CustomerProfilePayload
+): Promise<User> {
+  const data = await clientFetch<{ user: User }>("/api/auth/profile", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  return data.user;
+}
+
+export async function customerChangePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  await clientFetch<{ ok: boolean }>("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export async function customerGetOrders(params?: {
+  status?: string;
+  page?: number;
+  perPage?: number;
+}): Promise<CustomerOrdersResponse> {
+  const query = buildQueryString({
+    status: params?.status && params.status !== "all" ? params.status : undefined,
+    page: params?.page ? String(params.page) : undefined,
+    per_page: params?.perPage ? String(params.perPage) : undefined,
+  });
+  return clientFetch<CustomerOrdersResponse>(`/api/auth/orders${query}`);
 }
 
 export async function adminLogin(

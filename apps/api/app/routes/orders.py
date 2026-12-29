@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, current_app, jsonify, request, session
 from app.extensions import db
 from app.models import AdminUser
+from app.routes.customer_auth import _as_utc, get_authenticated_customer
 from app.services.khqr import check_bakong_payment
 from app.services.orders import (
     OrderValidationError,
@@ -21,6 +22,12 @@ def _has_order_access(order) -> bool:
     admin_id = session.get("admin_id")
     if admin_id and db.session.get(AdminUser, admin_id) is not None:
         return True
+    customer = get_authenticated_customer()
+    if customer is not None and customer.id == order.customer_id:
+        if customer.registered_at is None or _as_utc(order.created_at) >= _as_utc(
+            customer.registered_at
+        ):
+            return True
     provided = request.args.get("token") or request.headers.get("X-Receipt-Token")
     return verify_order_receipt_token(order, provided)
 
@@ -29,7 +36,11 @@ def _has_order_access(order) -> bool:
 def post_order():
     payload = request.get_json(silent=True)
     try:
-        result = create_order(payload, current_app.config)
+        result = create_order(
+            payload,
+            current_app.config,
+            authenticated_customer=get_authenticated_customer(),
+        )
     except OrderValidationError as exc:
         db.session.rollback()
         body = {"error": exc.message}

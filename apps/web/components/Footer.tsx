@@ -186,18 +186,18 @@ export default function Footer() {
               </li>
               <li>
                 <Link
-                  href="/orders/track"
+                  href="/account"
                   className="text-paper/75 hover:text-paper hover:translate-x-0.5 inline-flex transition-all"
                 >
-                  Track Your Order
+                  My Account &amp; Order History
                 </Link>
               </li>
               <li>
                 <Link
-                  href="/login"
+                  href="/orders/track"
                   className="text-paper/75 hover:text-paper hover:translate-x-0.5 inline-flex transition-all"
                 >
-                  Saved Checkout Profile (Demo)
+                  Track Guest Order
                 </Link>
               </li>
               <li>
