@@ -4,15 +4,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { serverGetProductById } from "@/lib/api";
 import {
+  SITE_NAME,
   buildBreadcrumbJsonLd,
   buildProductJsonLd,
+  buildProductSeoTitle,
   serializeJsonLd,
   toAbsoluteUrl,
 } from "@/lib/seo";
 import AddToCartButton from "@/components/AddToCartButton";
 import ShareButtons from "@/components/ShareButtons";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export async function generateMetadata({
   params,
@@ -38,11 +40,12 @@ export async function generateMetadata({
   }
 
   const pageUrl = toAbsoluteUrl(`/products/${product.id}`);
-  const ogImage = toAbsoluteUrl(product.thumbnail);
+  const ogImagePath = `/products/${product.id}/opengraph-image`;
+  const seoTitle = buildProductSeoTitle(product);
   const socialTitle = `${product.title} - $${product.price.toFixed(2)} USD`;
 
   return {
-    title: product.title,
+    title: seoTitle,
     description: product.description,
     alternates: {
       canonical: `/products/${product.id}`,
@@ -55,14 +58,24 @@ export async function generateMetadata({
       title: socialTitle,
       description: product.description,
       url: pageUrl,
+      siteName: SITE_NAME,
+      locale: "en_US",
       type: "website",
-      images: [{ url: ogImage, alt: product.title }],
+      images: [
+        {
+          url: ogImagePath,
+          width: 1200,
+          height: 630,
+          type: "image/png",
+          alt: product.title,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",
       title: socialTitle,
       description: product.description,
-      images: [ogImage],
+      images: [ogImagePath],
     },
   };
 }

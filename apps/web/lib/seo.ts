@@ -1,9 +1,70 @@
+import { FREE_PP_SHIPPING_THRESHOLD } from "@/lib/pricing";
 import type { Product } from "@/types";
 
 export const SITE_NAME = "ClothesDev";
 export const SITE_DEFAULT_TITLE = "ClothesDev | Minimalism in Everyday Wear";
 export const SITE_DEFAULT_DESCRIPTION =
   "Curated wardrobe essentials crafted from breathable sustainable fabrics for everyday wear, with Phnom Penh express delivery and Bakong KHQR checkout.";
+
+const AUDIENCE_TITLE_MAP: Record<string, string> = {
+  men: "Men's",
+  women: "Women's",
+  kids: "Kids'",
+  unisex: "Unisex",
+};
+
+function formatTitleWord(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+function titleContainsToken(titleLower: string, token: string): boolean {
+  const normalized = token.toLowerCase().trim();
+  if (!normalized) return true;
+  if (titleLower.includes(normalized)) return true;
+  const singular = normalized.endsWith("s") ? normalized.slice(0, -1) : normalized;
+  return singular.length >= 4 && titleLower.includes(singular);
+}
+
+export function buildProductSeoTitle(product: Product): string {
+  const base = (product.title || "").trim();
+  if (!base || base.length >= 44) {
+    return base;
+  }
+
+  const lower = base.toLowerCase();
+  const suffixParts: string[] = [];
+  const audienceKey = (product.audience || "").toLowerCase().trim();
+  const audienceLabel = AUDIENCE_TITLE_MAP[audienceKey] || "";
+  if (audienceLabel && !lower.includes(audienceKey)) {
+    suffixParts.push(audienceLabel);
+  }
+
+  const categoryRaw = (product.category || product.department || "").trim();
+  if (categoryRaw && !titleContainsToken(lower, categoryRaw)) {
+    suffixParts.push(formatTitleWord(categoryRaw));
+  }
+
+  if (suffixParts.length === 0) {
+    suffixParts.push("Minimalist Essential");
+  }
+
+  const plainSuffix = suffixParts.join(" ");
+  const plainCandidate = `${base} - ${plainSuffix}`;
+  if (plainCandidate.length > 48) {
+    return base;
+  }
+
+  if (plainCandidate.length < 34) {
+    const richCandidate = `${base} - Minimalist ${plainSuffix}`;
+    if (richCandidate.length <= 48) {
+      return richCandidate;
+    }
+  }
+
+  return plainCandidate;
+}
 
 export function getSiteOrigin(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(
@@ -88,6 +149,45 @@ export function buildProductJsonLd(product: Product) {
       seller: {
         "@type": "Organization",
         name: SITE_NAME,
+      },
+      shippingDetails: {
+        "@type": "OfferShippingDetails",
+        shippingRate: {
+          "@type": "MonetaryAmount",
+          value:
+            Number(product.price) >= FREE_PP_SHIPPING_THRESHOLD
+              ? "0.00"
+              : "1.50",
+          currency: "USD",
+        },
+        shippingDestination: {
+          "@type": "DefinedRegion",
+          addressCountry: "KH",
+        },
+        deliveryTime: {
+          "@type": "ShippingDeliveryTime",
+          handlingTime: {
+            "@type": "QuantitativeValue",
+            minValue: 0,
+            maxValue: 1,
+            unitCode: "DAY",
+          },
+          transitTime: {
+            "@type": "QuantitativeValue",
+            minValue: 1,
+            maxValue: 2,
+            unitCode: "DAY",
+          },
+        },
+      },
+      hasMerchantReturnPolicy: {
+        "@type": "MerchantReturnPolicy",
+        applicableCountry: "KH",
+        returnPolicyCategory:
+          "https://schema.org/MerchantReturnFiniteReturnWindow",
+        merchantReturnDays: 7,
+        returnMethod: "https://schema.org/ReturnInStore",
+        returnFees: "https://schema.org/FreeReturn",
       },
     },
   };

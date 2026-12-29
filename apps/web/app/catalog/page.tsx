@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { serverGetProducts } from "@/lib/api";
-import { buildBreadcrumbJsonLd, serializeJsonLd } from "@/lib/seo";
+import { SITE_NAME, buildBreadcrumbJsonLd, serializeJsonLd } from "@/lib/seo";
 import CatalogClient from "@/components/CatalogClient";
 import type {
   Audience,
@@ -105,11 +105,14 @@ export async function generateMetadata({
     titleParts.push(formatLabel(initialFilters.department));
   }
 
+  const filteredLabel = titleParts.join(" ");
   const pageTitle = initialFilters.q
     ? `Search: ${initialFilters.q}`
-    : titleParts.length > 0
-      ? `${titleParts.join(" ")} Catalog`
-      : "All Products";
+    : filteredLabel
+      ? filteredLabel.length < 18
+        ? `${filteredLabel} Minimalist Collection`
+        : `${filteredLabel} Collection`
+      : "Shop Minimalist Clothing & Essentials";
 
   const description =
     "Browse curated essentials, knitwear, footwear, and accessories with Phnom Penh express delivery and nationwide Cambodia shipping.";
@@ -127,12 +130,24 @@ export async function generateMetadata({
       title: pageTitle,
       description,
       url: canonicalPath,
+      siteName: SITE_NAME,
+      locale: "en_US",
       type: "website",
+      images: [
+        {
+          url: "/opengraph-image",
+          width: 1200,
+          height: 630,
+          type: "image/png",
+          alt: `${pageTitle} | ${SITE_NAME}`,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",
       title: pageTitle,
       description,
+      images: ["/opengraph-image"],
     },
   };
 }

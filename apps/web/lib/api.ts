@@ -112,7 +112,7 @@ export async function serverGetProducts(
   });
 
   const response = await fetch(`${getServerApiBase()}/api/products${query}`, {
-    cache: "no-store",
+    next: { revalidate: 60 },
   });
   const data = await parseApiResponse<{ products: Product[]; total: number }>(
     response
@@ -142,7 +142,7 @@ export async function serverGetProductById(
   id: number
 ): Promise<Product | null> {
   const response = await fetch(`${getServerApiBase()}/api/products/${id}`, {
-    cache: "no-store",
+    next: { revalidate: 60 },
   });
   if (response.status === 404) {
     return null;
@@ -153,7 +153,7 @@ export async function serverGetProductById(
 
 export async function serverGetCapsules(): Promise<CapsuleGroup[]> {
   const response = await fetch(`${getServerApiBase()}/api/capsules`, {
-    cache: "no-store",
+    next: { revalidate: 60 },
   });
   const data = await parseApiResponse<{ capsules: CapsuleGroup[] }>(response);
   return (data.capsules || []).map((group) => ({
