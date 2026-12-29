@@ -3,17 +3,16 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { serverGetProductById } from "@/lib/api";
+import {
+  buildBreadcrumbJsonLd,
+  buildProductJsonLd,
+  serializeJsonLd,
+  toAbsoluteUrl,
+} from "@/lib/seo";
 import AddToCartButton from "@/components/AddToCartButton";
 import ShareButtons from "@/components/ShareButtons";
 
 export const dynamic = "force-dynamic";
-
-function getSiteOrigin(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(
-    /\/+$/,
-    ""
-  );
-}
 
 export async function generateMetadata({
   params,
@@ -24,31 +23,46 @@ export async function generateMetadata({
   const productId = Number(id);
 
   if (!Number.isInteger(productId) || productId <= 0) {
-    return { title: "Product Not Found - Clothes™ Shop" };
+    return {
+      title: "Product Not Found",
+      robots: { index: false, follow: false },
+    };
   }
 
   const product = await serverGetProductById(productId);
   if (!product) {
-    return { title: "Product Not Found - Clothes™ Shop" };
+    return {
+      title: "Product Not Found",
+      robots: { index: false, follow: false },
+    };
   }
 
-  const siteOrigin = getSiteOrigin();
-  const pageUrl = `${siteOrigin}/products/${product.id}`;
-  const ogImage =
-    product.thumbnail.startsWith("http://") ||
-    product.thumbnail.startsWith("https://")
-      ? product.thumbnail
-      : `${siteOrigin}${product.thumbnail}`;
+  const pageUrl = toAbsoluteUrl(`/products/${product.id}`);
+  const ogImage = toAbsoluteUrl(product.thumbnail);
+  const socialTitle = `${product.title} - $${product.price.toFixed(2)} USD`;
 
   return {
-    title: `${product.title} - Clothes™ Shop`,
+    title: product.title,
     description: product.description,
+    alternates: {
+      canonical: `/products/${product.id}`,
+    },
+    robots: {
+      index: true,
+      follow: true,
+    },
     openGraph: {
-      title: `${product.title} - $${product.price.toFixed(2)} USD`,
+      title: socialTitle,
       description: product.description,
       url: pageUrl,
       type: "website",
       images: [{ url: ogImage, alt: product.title }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: socialTitle,
+      description: product.description,
+      images: [ogImage],
     },
   };
 }
@@ -71,9 +85,54 @@ export default async function ProductPage({
   }
 
   const inStock = product.stock > 0;
+  const breadcrumbItems: Array<{ name: string; path: string }> = [
+    { name: "Home", path: "/" },
+    { name: "Catalog", path: "/catalog" },
+  ];
+  if (product.audience) {
+    breadcrumbItems.push({
+      name: product.audience,
+      path: `/catalog?audience=${encodeURIComponent(product.audience)}`,
+    });
+  }
+  if (product.department) {
+    breadcrumbItems.push({
+      name: product.department,
+      path: `/catalog?${new URLSearchParams({
+        ...(product.audience ? { audience: product.audience } : {}),
+        dept: product.department,
+      }).toString()}`,
+    });
+  }
+  if (product.subcategory) {
+    breadcrumbItems.push({
+      name: product.subcategory,
+      path: `/catalog?${new URLSearchParams({
+        ...(product.audience ? { audience: product.audience } : {}),
+        ...(product.department ? { dept: product.department } : {}),
+        subcategory: product.subcategory,
+      }).toString()}`,
+    });
+  }
+  breadcrumbItems.push({
+    name: product.title,
+    path: `/products/${product.id}`,
+  });
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 bg-backdrop text-ink">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: serializeJsonLd(buildProductJsonLd(product)),
+        }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: serializeJsonLd(buildBreadcrumbJsonLd(breadcrumbItems)),
+        }}
+      />
       <nav
         aria-label="Breadcrumb"
         className="mb-8 flex flex-wrap items-center gap-2 text-xs font-mono text-ink-soft"

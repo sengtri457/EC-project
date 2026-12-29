@@ -100,7 +100,7 @@ export function buildInvoiceHtml(order: Order): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Tax Invoice ${safeOrderId} - Clothes™ Cambodia</title>
+  <title>Tax Invoice ${safeOrderId} - ClothesDev</title>
   <style>
     * {
       box-sizing: border-box;
@@ -346,7 +346,7 @@ export function buildInvoiceHtml(order: Order): string {
       <div class="brand-section">
         <div class="brand-logo-emblem">C</div>
         <div>
-          <div class="brand-text-title">Clothes™ Apparel Co.</div>
+          <div class="brand-text-title">ClothesDev</div>
           <div class="brand-text-sub">Phnom Penh, Cambodia &bull; Official Tax Invoice</div>
         </div>
       </div>
@@ -445,7 +445,7 @@ export function buildInvoiceHtml(order: Order): string {
 
     <!-- Footer -->
     <div class="footer-bar">
-      <div>Clothes™ Apparel Co. &bull; Phnom Penh, Cambodia</div>
+      <div>ClothesDev &bull; Phnom Penh, Cambodia</div>
       <div>Official Customer Receipt</div>
     </div>
   </div>

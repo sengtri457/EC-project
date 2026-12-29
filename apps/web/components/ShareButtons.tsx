@@ -28,7 +28,7 @@ export default function ShareButtons({
     process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"
   ).replace(/\/+$/, "");
   const productUrl = `${siteOrigin}/products/${productId}`;
-  const shareText = `${title} - $${price.toFixed(2)} USD at Clothes™ Shop`;
+  const shareText = `${title} - $${price.toFixed(2)} USD at ClothesDev`;
 
   const facebookHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
     productUrl

@@ -2,15 +2,39 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { CartProvider } from "@/context/CartContext";
 import { AuthProvider } from "@/context/AuthContext";
+import {
+  SITE_DEFAULT_DESCRIPTION,
+  SITE_DEFAULT_TITLE,
+  SITE_NAME,
+  getSiteOrigin,
+} from "@/lib/seo";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Toast from "@/components/Toast";
 import CartDrawer from "@/components/CartDrawer";
 
 export const metadata: Metadata = {
-  title: "Clothes™ Accessible Conscious Luxury | Minimalism in Everyday Wear",
-  description:
-    "Curated wardrobe essentials crafted from tactile sustainable fabrics and timeless silhouettes. Accessible conscious luxury designed for modern living.",
+  metadataBase: new URL(getSiteOrigin()),
+  title: {
+    default: SITE_DEFAULT_TITLE,
+    template: "%s | ClothesDev",
+  },
+  description: SITE_DEFAULT_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    locale: "en_US",
+    url: "/",
+    title: SITE_DEFAULT_TITLE,
+    description: SITE_DEFAULT_DESCRIPTION,
+    images: [{ url: "/images/logoDevs.png", alt: SITE_NAME }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_DEFAULT_TITLE,
+    description: SITE_DEFAULT_DESCRIPTION,
+    images: ["/images/logoDevs.png"],
+  },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },

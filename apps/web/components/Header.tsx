@@ -305,7 +305,7 @@ export default function Header() {
               <div className="relative h-7 w-9 shrink-0">
                 <Image
                   src="/images/logoDevs.png"
-                  alt="Clothes™ Logo"
+                  alt="ClothesDev Logo"
                   fill
                   sizes="36px"
                   className="object-contain"
@@ -313,10 +313,7 @@ export default function Header() {
                 />
               </div>
               <span className="type-display text-2xl font-semibold tracking-tight">
-                Clothes
-                <span className="text-xs align-super font-sans text-ink-soft">
-                  ™
-                </span>
+                ClothesDev
               </span>
             </Link>
 
@@ -976,14 +973,14 @@ export default function Header() {
                 <div className="relative h-6 w-8">
                   <Image
                     src="/images/logoDevs.png"
-                    alt="Clothes Logo"
+                    alt="ClothesDev Logo"
                     fill
                     sizes="32px"
                     className="object-contain"
                   />
                 </div>
                 <span className="type-display text-lg font-semibold text-ink">
-                  Clothes™
+                  ClothesDev
                 </span>
               </div>
               <button

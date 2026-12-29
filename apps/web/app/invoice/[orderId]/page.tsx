@@ -1,8 +1,17 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { serverGetOrderByCode } from "@/lib/api";
 import InvoiceClient from "@/components/InvoiceClient";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Order Invoice",
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 export default async function InvoicePage({
   params,

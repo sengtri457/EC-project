@@ -1,12 +1,24 @@
+import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { serverGetCapsules, serverGetProducts } from "@/lib/api";
+import {
+  buildOrganizationJsonLd,
+  buildWebSiteJsonLd,
+  serializeJsonLd,
+} from "@/lib/seo";
 import ClothingRack from "@/components/ClothingRack";
 import PiecesList from "@/components/PiecesList";
 import NewsletterForm from "@/components/NewsletterForm";
 import QuickAddButton from "@/components/QuickAddButton";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: "/",
+  },
+};
 
 export default async function Home() {
   const [allProducts, capsuleGroups] = await Promise.all([
@@ -31,6 +43,18 @@ export default async function Home() {
 
   return (
     <div className="flex flex-col">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: serializeJsonLd(buildOrganizationJsonLd()),
+        }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: serializeJsonLd(buildWebSiteJsonLd()),
+        }}
+      />
       <ClothingRack capsuleGroups={capsuleGroups} />
 
       <section className="border-t border-b border-border bg-paper py-5 px-4 sm:px-6 lg:px-8">
