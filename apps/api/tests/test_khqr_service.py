@@ -2,6 +2,7 @@ import hashlib
 from decimal import Decimal
 import pytest
 import requests
+from app.config import build_config
 from app.services import khqr as khqr_service
 from app.services.khqr import (
     check_bakong_payment,
@@ -197,3 +198,33 @@ def test_check_bakong_payment_catches_network_errors(monkeypatch):
     assert result["paid"] is False
     assert result["status"] == "ERROR"
     assert "timed out" in result["error"].lower()
+
+
+def test_build_config_supports_bakong_env_aliases_and_precedence(monkeypatch):
+    for name in (
+        "BAKONG_API_TOKEN",
+        "BAKONG_ACCESS_TOKEN",
+        "BAKONG_API_BASE_URL",
+        "BAKONG_API_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    default_cfg = build_config()
+    assert default_cfg["BAKONG_API_TOKEN"] == ""
+    assert default_cfg["BAKONG_API_BASE_URL"] == "https://api-bakong.nbc.gov.kh"
+
+    monkeypatch.setenv("BAKONG_API_TOKEN", "   ")
+    monkeypatch.setenv("BAKONG_ACCESS_TOKEN", " alias-token ")
+    monkeypatch.setenv("BAKONG_API_BASE_URL", "")
+    monkeypatch.setenv("BAKONG_API_URL", " https://relay.example.com ")
+
+    alias_cfg = build_config()
+    assert alias_cfg["BAKONG_API_TOKEN"] == "alias-token"
+    assert alias_cfg["BAKONG_API_BASE_URL"] == "https://relay.example.com"
+
+    monkeypatch.setenv("BAKONG_API_TOKEN", "canonical-token")
+    monkeypatch.setenv("BAKONG_API_BASE_URL", "https://canonical.example.com")
+
+    canonical_cfg = build_config()
+    assert canonical_cfg["BAKONG_API_TOKEN"] == "canonical-token"
+    assert canonical_cfg["BAKONG_API_BASE_URL"] == "https://canonical.example.com"

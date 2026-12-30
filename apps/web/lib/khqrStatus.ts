@@ -1,0 +1,81 @@
+import type { KhqrPayload, KhqrVerification } from "@/types";
+
+export interface KhqrVerificationUiState {
+  statusMessage: string;
+  errorMessage: string | null;
+  shouldPausePolling: boolean;
+}
+
+const FATAL_BAKONG_ERROR_PATTERN =
+  /\b(401|403|unauthorized|expired|cambodia ip|blocked|restricted|store configuration)\b/i;
+
+export function getInitialKhqrStatusMessage(
+  khqr: Pick<KhqrPayload, "mode" | "allowDemoConfirm">
+): string {
+  if (khqr.mode === "live") {
+    return "Waiting for Bakong payment confirmation...";
+  }
+  if (khqr.allowDemoConfirm) {
+    return "Scan with any Bakong-enabled banking app, or simulate payment in demo mode.";
+  }
+  return "Scan with any Bakong-enabled banking app. Automatic Bakong verification is not configured on the API server.";
+}
+
+export function interpretKhqrVerification(
+  paid: boolean,
+  verification: KhqrVerification
+): KhqrVerificationUiState {
+  if (paid) {
+    return {
+      statusMessage: "Payment confirmed. Opening your receipt...",
+      errorMessage: null,
+      shouldPausePolling: true,
+    };
+  }
+
+  if (!verification.configured) {
+    return {
+      statusMessage:
+        "Live Bakong API token is not configured on the server. Automatic verification is unavailable.",
+      errorMessage: verification.message || null,
+      shouldPausePolling: true,
+    };
+  }
+
+  if (verification.status === "ERROR" || verification.error) {
+    const detail =
+      verification.error?.trim() ||
+      "Unable to verify payment status with Bakong right now.";
+    const isFatal = FATAL_BAKONG_ERROR_PATTERN.test(detail);
+    return {
+      statusMessage: isFatal
+        ? "Automatic Bakong verification paused due to an API configuration or access error. Click Check Payment Status to retry."
+        : "Could not reach Bakong to verify payment. Click Check Payment Status to retry.",
+      errorMessage: detail,
+      shouldPausePolling: isFatal,
+    };
+  }
+
+  if (verification.status === "SCANNED") {
+    return {
+      statusMessage: "QR code scanned. Waiting for transfer completion...",
+      errorMessage: null,
+      shouldPausePolling: false,
+    };
+  }
+
+  if (verification.status === "EXPIRED") {
+    return {
+      statusMessage:
+        "This KHQR code has expired. Please place a new order to generate a fresh QR code.",
+      errorMessage: "KHQR payment session expired.",
+      shouldPausePolling: true,
+    };
+  }
+
+  return {
+    statusMessage: `Current payment status: ${verification.status}. Still awaiting transfer.`,
+    errorMessage: null,
+    shouldPausePolling: false,
+  };
+}
