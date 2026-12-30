@@ -127,8 +127,8 @@ Copy-Item apps/api/.env.example apps/api/.env
 | `BAKONG_ACCOUNT_ID` | `clothes_shop@aclb` | Merchant Bakong account ID encoded in KHQR |
 | `BAKONG_MERCHANT_NAME` | `Clothes Shop` | Merchant name displayed on KHQR card |
 | `BAKONG_MERCHANT_CITY` | `Phnom Penh` | Merchant city encoded in KHQR |
-| `BAKONG_API_BASE_URL` | `https://api-bakong.nbc.gov.kh` | Bakong Open API base URL for live verification |
-| `BAKONG_API_TOKEN` | _(empty in dev)_ | Bakong developer bearer token (enables live mode) |
+| `BAKONG_API_BASE_URL` | `https://api-bakong.nbc.gov.kh` | Bakong Open API base URL for live verification (also accepts `BAKONG_API_URL`) |
+| `BAKONG_API_TOKEN` | _(empty in dev)_ | Bakong developer bearer token that enables live mode (also accepts `BAKONG_ACCESS_TOKEN`) |
 | `KHQR_ALLOW_DEMO_CONFIRM` | `true` | Enables demo confirmation endpoint when no live token is set |
 
 #### Optional Frontend Environment Variables (`apps/web/.env.local`)

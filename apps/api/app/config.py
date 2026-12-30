@@ -54,6 +54,14 @@ def build_engine_options(database_uri: str, is_serverless: bool = False) -> dict
     return options
 
 
+def _first_non_empty_env(*names: str, default: str = "") -> str:
+    for name in names:
+        raw = os.getenv(name)
+        if raw is not None and raw.strip():
+            return raw.strip()
+    return default
+
+
 def build_config() -> dict:
     cors_raw = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
     cors_origins = [origin.strip() for origin in cors_raw.split(",") if origin.strip()]
@@ -74,11 +82,25 @@ def build_config() -> dict:
         "SESSION_COOKIE_SECURE": is_production,
         "PERMANENT_SESSION_LIFETIME": timedelta(hours=12),
         "CORS_ORIGINS": cors_origins,
-        "BAKONG_ACCOUNT_ID": os.getenv("BAKONG_ACCOUNT_ID", "clothes_shop@aclb"),
-        "BAKONG_MERCHANT_NAME": os.getenv("BAKONG_MERCHANT_NAME", "ClothesDev"),
-        "BAKONG_MERCHANT_CITY": os.getenv("BAKONG_MERCHANT_CITY", "Phnom Penh"),
-        "BAKONG_API_BASE_URL": os.getenv("BAKONG_API_BASE_URL", "https://api-bakong.nbc.gov.kh"),
-        "BAKONG_API_TOKEN": os.getenv("BAKONG_API_TOKEN", ""),
+        "BAKONG_ACCOUNT_ID": _first_non_empty_env(
+            "BAKONG_ACCOUNT_ID", default="clothes_shop@aclb"
+        ),
+        "BAKONG_MERCHANT_NAME": _first_non_empty_env(
+            "BAKONG_MERCHANT_NAME", default="ClothesDev"
+        ),
+        "BAKONG_MERCHANT_CITY": _first_non_empty_env(
+            "BAKONG_MERCHANT_CITY", default="Phnom Penh"
+        ),
+        "BAKONG_API_BASE_URL": _first_non_empty_env(
+            "BAKONG_API_BASE_URL",
+            "BAKONG_API_URL",
+            default="https://api-bakong.nbc.gov.kh",
+        ),
+        "BAKONG_API_TOKEN": _first_non_empty_env(
+            "BAKONG_API_TOKEN",
+            "BAKONG_ACCESS_TOKEN",
+            default="",
+        ),
         "KHQR_ALLOW_DEMO_CONFIRM": os.getenv(
             "KHQR_ALLOW_DEMO_CONFIRM", default_demo
         ).lower()

@@ -5,6 +5,10 @@ import { QRCodeSVG } from "qrcode.react";
 import type { KhqrPayload, Order } from "@/types";
 import { ApiError, confirmDemoKhqr, verifyKhqr } from "@/lib/api";
 import { toKhr } from "@/lib/cambodiaLocations";
+import {
+  getInitialKhqrStatusMessage,
+  interpretKhqrVerification,
+} from "@/lib/khqrStatus";
 
 interface KhqrPaymentPanelProps {
   order: Order;
@@ -19,12 +23,11 @@ export default function KhqrPaymentPanel({
   receiptToken,
   onPaymentConfirmed,
 }: KhqrPaymentPanelProps) {
-  const [statusMessage, setStatusMessage] = useState<string>(
-    khqr.mode === "live"
-      ? "Waiting for Bakong payment confirmation..."
-      : "Scan with any Bakong-enabled banking app, or simulate payment in demo mode."
+  const [statusMessage, setStatusMessage] = useState<string>(() =>
+    getInitialKhqrStatusMessage(khqr)
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [autoPollPaused, setAutoPollPaused] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [isConfirmingDemo, setIsConfirmingDemo] = useState(false);
   const inFlightRef = useRef(false);
@@ -37,52 +40,59 @@ export default function KhqrPaymentPanel({
     };
   }, []);
 
-  const handleCheckPayment = useCallback(async () => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    setIsChecking(true);
-    setErrorMessage(null);
-
-    try {
-      const result = await verifyKhqr(order.id, receiptToken);
-      if (!mountedRef.current) return;
-
-      if (result.paid) {
-        setStatusMessage("Payment confirmed. Opening your receipt...");
-        onPaymentConfirmed(result.order);
-      } else if (!result.verification.configured) {
-        setStatusMessage(
-          "Live Bakong API token is not configured. Use Demo Mode below to complete this test order."
-        );
-      } else {
-        setStatusMessage(
-          `Current payment status: ${result.verification.status}. Still awaiting transfer.`
-        );
+  const handleCheckPayment = useCallback(
+    async (manual = false) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      setIsChecking(true);
+      if (manual) {
+        setErrorMessage(null);
       }
-    } catch (err) {
-      if (!mountedRef.current) return;
-      const message =
-        err instanceof ApiError
-          ? err.message
-          : "Unable to verify payment status right now.";
-      setErrorMessage(message);
-    } finally {
-      inFlightRef.current = false;
-      if (mountedRef.current) {
-        setIsChecking(false);
+
+      try {
+        const result = await verifyKhqr(order.id, receiptToken);
+        if (!mountedRef.current) return;
+
+        const uiState = interpretKhqrVerification(
+          result.paid,
+          result.verification
+        );
+        setStatusMessage(uiState.statusMessage);
+        setErrorMessage(uiState.errorMessage);
+        setAutoPollPaused(uiState.shouldPausePolling);
+
+        if (result.paid) {
+          onPaymentConfirmed(result.order);
+        }
+      } catch (err) {
+        if (!mountedRef.current) return;
+        const message =
+          err instanceof ApiError
+            ? err.message
+            : "Unable to verify payment status right now.";
+        setErrorMessage(message);
+        if (err instanceof ApiError && err.status === 409) {
+          setAutoPollPaused(true);
+        }
+      } finally {
+        inFlightRef.current = false;
+        if (mountedRef.current) {
+          setIsChecking(false);
+        }
       }
-    }
-  }, [order.id, receiptToken, onPaymentConfirmed]);
+    },
+    [order.id, receiptToken, onPaymentConfirmed]
+  );
 
   useEffect(() => {
-    if (khqr.mode !== "live") return;
+    if (khqr.mode !== "live" || autoPollPaused) return;
 
     const interval = setInterval(() => {
-      void handleCheckPayment();
+      void handleCheckPayment(false);
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [khqr.mode, handleCheckPayment]);
+  }, [khqr.mode, autoPollPaused, handleCheckPayment]);
 
   const handleDemoConfirm = async () => {
     setIsConfirmingDemo(true);
@@ -156,7 +166,10 @@ export default function KhqrPaymentPanel({
           </p>
         </div>
 
-        <p className="text-xs font-mono text-ink-soft text-center leading-relaxed">
+        <p
+          aria-live="polite"
+          className="text-xs font-mono text-ink-soft text-center leading-relaxed"
+        >
           {statusMessage}
         </p>
 
@@ -173,9 +186,9 @@ export default function KhqrPaymentPanel({
           {khqr.mode === "live" && (
             <button
               type="button"
-              onClick={handleCheckPayment}
+              onClick={() => void handleCheckPayment(true)}
               disabled={isChecking}
-              className="type-label w-full border border-ink bg-paper py-3 text-xs uppercase tracking-widest text-ink hover:bg-canvas transition-colors cursor-pointer disabled:opacity-50"
+              className="type-label w-full min-h-[44px] border border-ink bg-paper py-3 text-xs uppercase tracking-widest text-ink hover:bg-canvas transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isChecking ? "Checking Status..." : "Check Payment Status"}
             </button>
@@ -186,7 +199,7 @@ export default function KhqrPaymentPanel({
               type="button"
               onClick={handleDemoConfirm}
               disabled={isConfirmingDemo}
-              className="type-label w-full bg-ink py-3 text-xs uppercase tracking-widest text-paper hover:bg-ink-soft transition-colors cursor-pointer font-semibold disabled:opacity-50"
+              className="type-label w-full min-h-[44px] bg-ink py-3 text-xs uppercase tracking-widest text-paper hover:bg-ink-soft transition-colors cursor-pointer font-semibold disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isConfirmingDemo
                 ? "Confirming Payment..."
@@ -196,9 +209,9 @@ export default function KhqrPaymentPanel({
 
           {khqr.mode === "demo" && (
             <p className="text-[10px] font-mono text-ink-soft text-center leading-relaxed">
-              Set <code className="text-ink">BAKONG_API_TOKEN</code> in{" "}
-              <code className="text-ink">apps/api/.env</code> to enable live
-              Bakong Open API polling.
+              {khqr.allowDemoConfirm
+                ? "Set BAKONG_API_TOKEN (or BAKONG_ACCESS_TOKEN) on the API server to enable live Bakong Open API polling."
+                : "Configure BAKONG_API_TOKEN (or BAKONG_ACCESS_TOKEN) on the API deployment and redeploy to enable automatic verification."}
             </p>
           )}
         </div>
