@@ -13,6 +13,7 @@ import {
   PHNOM_PENH_KHANS,
   toKhr,
 } from "@/lib/cambodiaLocations";
+import { CAMBODIA_PHONE_ERROR, isValidCambodiaPhone } from "@/lib/validation";
 import { downloadInvoice } from "@/lib/downloadInvoice";
 import { useAuth } from "@/context/AuthContext";
 import type {
@@ -96,9 +97,8 @@ function ProfileAddressForm({
       setProfileError("Full name must be at least 2 characters.");
       return;
     }
-    const phoneDigits = profilePhone.replace(/\D/g, "");
-    if (phoneDigits.length < 8 || phoneDigits.length > 15) {
-      setProfileError("Please enter a valid phone number (8 to 15 digits).");
+    if (!isValidCambodiaPhone(profilePhone)) {
+      setProfileError(CAMBODIA_PHONE_ERROR);
       return;
     }
     if (

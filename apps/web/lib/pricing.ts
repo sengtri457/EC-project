@@ -1,4 +1,5 @@
 import type { ShippingMethod } from "@/types";
+import { isPhnomPenh } from "./cambodiaLocations";
 
 export const KHR_RATE = 4100;
 export const FREE_PP_SHIPPING_THRESHOLD = 30;
@@ -13,7 +14,7 @@ export function calculateShipping(
   cityProvince: string = "Phnom Penh"
 ): number {
   const city = (cityProvince || "Phnom Penh").trim();
-  if (city !== "Phnom Penh" || shippingMethod === "provincial") {
+  if (!isPhnomPenh(city) || shippingMethod === "provincial") {
     return 2.5;
   }
   if (subtotal >= FREE_PP_SHIPPING_THRESHOLD) {

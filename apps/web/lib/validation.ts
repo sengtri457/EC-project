@@ -1,4 +1,5 @@
 import type { Customer } from "@/types";
+import { isPhnomPenh } from "./cambodiaLocations";
 
 export type ValidationErrors = Partial<
   Record<keyof Customer | "cardNumber" | "cardExpiry" | "cardCvc", string>
@@ -11,8 +12,87 @@ export interface CheckoutFormState extends Customer {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_ALLOWED_CHARS_PATTERN = /^\+?[\d\s\-().]+$/;
+const SUBSCRIBER_PATTERN = /^[1-9]\d{7,8}$/;
+const TELEGRAM_PATTERN = /^@?[A-Za-z0-9_]{3,64}$/;
+const MAX_ORDER_NOTES_LENGTH = 500;
 
-export function validateCustomer(data: CheckoutFormState): {
+export const CAMBODIA_PHONE_ERROR =
+  "Enter a valid Cambodia phone number (e.g. 012 345 678 or +855 12 345 678).";
+
+export function normalizeCambodiaPhone(
+  value: string | null | undefined
+): string | null {
+  const raw = (value || "").trim();
+  if (!raw || !PHONE_ALLOWED_CHARS_PATTERN.test(raw)) {
+    return null;
+  }
+
+  const digits = raw.replace(/\D/g, "");
+  let subscriber: string;
+  if (digits.startsWith("00855")) {
+    subscriber = digits.slice(5);
+    if (subscriber.startsWith("0")) subscriber = subscriber.slice(1);
+  } else if (digits.startsWith("855")) {
+    subscriber = digits.slice(3);
+    if (subscriber.startsWith("0")) subscriber = subscriber.slice(1);
+  } else if (digits.startsWith("0")) {
+    subscriber = digits.slice(1);
+  } else if (digits.length === 8 || digits.length === 9) {
+    subscriber = digits;
+  } else {
+    return null;
+  }
+
+  if (!SUBSCRIBER_PATTERN.test(subscriber)) {
+    return null;
+  }
+  return `0${subscriber}`;
+}
+
+export function isValidCambodiaPhone(
+  value: string | null | undefined
+): boolean {
+  return normalizeCambodiaPhone(value) !== null;
+}
+
+export function isValidLuhn(digits: string): boolean {
+  if (!/^\d{13,19}$/.test(digits)) {
+    return false;
+  }
+  let sum = 0;
+  let shouldDouble = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = Number(digits[i]);
+    if (shouldDouble) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    shouldDouble = !shouldDouble;
+  }
+  return sum % 10 === 0;
+}
+
+export function isValidCardExpiry(
+  expiry: string,
+  now: Date = new Date()
+): boolean {
+  const match = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(expiry.trim());
+  if (!match) {
+    return false;
+  }
+  const month = Number(match[1]);
+  const year = 2000 + Number(match[2]);
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+  return year > currentYear || (year === currentYear && month >= currentMonth);
+}
+
+export function validateCustomer(
+  data: CheckoutFormState,
+  now: Date = new Date()
+): {
   isValid: boolean;
   errors: ValidationErrors;
 } {
@@ -22,13 +102,11 @@ export function validateCustomer(data: CheckoutFormState): {
     errors.name = "Please enter the recipient full name.";
   }
 
-  const cleanPhone = (data.phone || "").replace(/[\s\-()]/g, "");
-  const isCambodianPhone = /^(0\d{8,9}|\+855\d{8,9}|\d{8,10})$/.test(cleanPhone);
-  if (!cleanPhone) {
+  const rawPhone = (data.phone || "").trim();
+  if (!rawPhone) {
     errors.phone = "Phone number is required for courier delivery.";
-  } else if (!isCambodianPhone) {
-    errors.phone =
-      "Enter a valid phone number (e.g., 012 345 678 or +855 12 345 678).";
+  } else if (!isValidCambodiaPhone(rawPhone)) {
+    errors.phone = CAMBODIA_PHONE_ERROR;
   }
 
   const cleanEmail = (data.email || "").trim();
@@ -38,8 +116,20 @@ export function validateCustomer(data: CheckoutFormState): {
     errors.email = "Please enter a valid email address.";
   }
 
-  if (!data.cityProvince || data.cityProvince.trim().length < 2) {
+  const cleanTelegram = (data.telegram || "").trim();
+  if (
+    cleanTelegram &&
+    (cleanTelegram.length > 80 || !TELEGRAM_PATTERN.test(cleanTelegram))
+  ) {
+    errors.telegram =
+      "Enter a valid Telegram username (3 to 64 letters, numbers, or underscores).";
+  }
+
+  const cleanCity = (data.cityProvince || "").trim();
+  if (cleanCity.length < 2) {
     errors.cityProvince = "Please select or enter your City / Province.";
+  } else if (cleanCity.length > 80) {
+    errors.cityProvince = "City / Province must be 80 characters or fewer.";
   }
 
   if (!data.streetAddress || data.streetAddress.trim().length < 3) {
@@ -48,23 +138,29 @@ export function validateCustomer(data: CheckoutFormState): {
   }
 
   if (
-    data.cityProvince === "Phnom Penh" &&
+    isPhnomPenh(cleanCity) &&
     (!data.khanDistrict || data.khanDistrict.trim().length < 2)
   ) {
     errors.khanDistrict = "Please select your Khan / District in Phnom Penh.";
   }
 
+  if (data.orderNotes && data.orderNotes.trim().length > MAX_ORDER_NOTES_LENGTH) {
+    errors.orderNotes = `Delivery notes must be ${MAX_ORDER_NOTES_LENGTH} characters or fewer.`;
+  }
+
   if (data.paymentMethod === "card") {
     const rawCard = (data.cardNumber || "").replace(/[\s-]/g, "");
-    if (!rawCard || rawCard.length < 13 || rawCard.length > 19) {
-      errors.cardNumber = "Enter a valid card number (16 digits).";
+    if (!isValidLuhn(rawCard)) {
+      errors.cardNumber = "Enter a valid card number (13 to 19 digits).";
     }
 
-    if (!data.cardExpiry || !/^\d{2}\/\d{2}$/.test(data.cardExpiry.trim())) {
-      errors.cardExpiry = "Expiry format must be MM/YY.";
+    const rawExpiry = (data.cardExpiry || "").trim();
+    if (!isValidCardExpiry(rawExpiry, now)) {
+      errors.cardExpiry = "Enter a valid, non-expired date (MM/YY).";
     }
 
-    if (!data.cardCvc || data.cardCvc.trim().length < 3) {
+    const rawCvc = (data.cardCvc || "").trim();
+    if (!/^\d{3,4}$/.test(rawCvc)) {
       errors.cardCvc = "CVC must be 3 or 4 digits.";
     }
   }

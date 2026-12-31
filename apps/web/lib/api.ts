@@ -5,6 +5,7 @@ import {
   CanonicalOrderStatus,
   CapsuleGroup,
   CartValidationResponse,
+  CheckoutConfig,
   CreateOrderPayload,
   CreateOrderResponse,
   CustomerOrdersResponse,
@@ -201,6 +202,10 @@ export async function validateCart(
     method: "POST",
     body: JSON.stringify({ items }),
   });
+}
+
+export async function getCheckoutConfig(): Promise<CheckoutConfig> {
+  return clientFetch<CheckoutConfig>("/api/checkout/config");
 }
 
 export async function createOrder(

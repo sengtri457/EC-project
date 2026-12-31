@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { getCartLineKey } from "@/lib/cartKey";
 import { useAuth, SAMPLE_CHECKOUT_ADDRESSES } from "@/context/AuthContext";
-import type { CartValidationItem, ShippingMethod } from "@/types";
+import type { CartValidationItem, CheckoutConfig, ShippingMethod } from "@/types";
 import {
   buildValidationMap,
   detectPriceChanges,
@@ -19,10 +19,17 @@ import {
   type ValidationErrors,
   type CheckoutFormState,
 } from "@/lib/validation";
-import { ApiError, createOrder, validateCart } from "@/lib/api";
+import {
+  ApiError,
+  createOrder,
+  getCheckoutConfig,
+  validateCart,
+} from "@/lib/api";
 import {
   CAMBODIA_PROVINCES,
   PHNOM_PENH_KHANS,
+  formatCambodiaSubLocation,
+  isPhnomPenh,
   toKhr,
 } from "@/lib/cambodiaLocations";
 import {
@@ -171,19 +178,44 @@ export default function CheckoutPage() {
     address: "",
     cityProvince: "Phnom Penh",
     khanDistrict: "Boeng Keng Kang (BKK)",
-    sangkatCommune: "Boeung Keng Kang 1",
+    sangkatCommune: "",
     streetAddress: "",
     landmark: "",
     shippingMethod: "phnom_penh_express",
     paymentMethod: "khqr",
-    cardNumber: "4242 •••• •••• 4242",
-    cardExpiry: "12/28",
-    cardCvc: "888",
+    cardNumber: "",
+    cardExpiry: "",
+    cardCvc: "",
     orderNotes: "",
+  });
+
+  const [khqrCurrency, setKhqrCurrency] = useState<"USD" | "KHR">("USD");
+  const [checkoutConfig, setCheckoutConfig] = useState<CheckoutConfig>({
+    allowDemoCard: false,
+    allowDemoAutofill: false,
+    khqrMode: "live",
+    allowDemoConfirm: false,
+    supportedKhqrCurrencies: ["USD", "KHR"],
   });
 
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    getCheckoutConfig()
+      .then((cfg) => {
+        if (!cancelled) {
+          setCheckoutConfig(cfg);
+        }
+      })
+      .catch(() => {
+        // Keep production-safe defaults when config endpoint is unreachable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isSubmitted && isLoaded && items.length === 0) {
@@ -191,10 +223,14 @@ export default function CheckoutPage() {
     }
   }, [isLoaded, items.length, isSubmitted, router]);
 
-  const activeShippingMethod: ShippingMethod =
-    formData.cityProvince !== "Phnom Penh"
-      ? "provincial"
-      : formData.shippingMethod || "phnom_penh_express";
+  const isPP = isPhnomPenh(formData.cityProvince);
+  const activeShippingMethod: ShippingMethod = !isPP
+    ? "provincial"
+    : formData.shippingMethod || "phnom_penh_express";
+  const effectivePaymentMethod =
+    !checkoutConfig.allowDemoCard && formData.paymentMethod === "card"
+      ? "khqr"
+      : formData.paymentMethod || "khqr";
 
   const totals = calculateOrderTotals(
     subtotal,
@@ -205,22 +241,27 @@ export default function CheckoutPage() {
   const handleChange = (field: keyof CheckoutFormState, value: string) => {
     setFormData((prev) => {
       const next = { ...prev, [field]: value };
-      if (field === "cityProvince") {
-        if (value !== "Phnom Penh") {
+      if (field === "cityProvince" && value !== prev.cityProvince) {
+        if (!isPhnomPenh(value)) {
           next.shippingMethod = "provincial";
+          next.khanDistrict = "";
+          next.sangkatCommune = "";
         } else {
           if (prev.shippingMethod === "provincial") {
             next.shippingMethod = "phnom_penh_express";
           }
-          if (!PHNOM_PENH_KHANS.includes(prev.khanDistrict || "")) {
-            next.khanDistrict = PHNOM_PENH_KHANS[0];
-          }
+          next.khanDistrict = PHNOM_PENH_KHANS[0];
+          next.sangkatCommune = "";
         }
       }
       return next;
     });
-    if (errors[field]) {
-      setErrors((prev) => ({ ...prev, [field]: undefined }));
+    if (errors[field] || field === "cityProvince") {
+      setErrors((prev) => ({
+        ...prev,
+        [field]: undefined,
+        ...(field === "cityProvince" ? { khanDistrict: undefined } : {}),
+      }));
     }
     if (submitError) {
       setSubmitError(null);
@@ -229,7 +270,10 @@ export default function CheckoutPage() {
 
   const handleBlur = (field: keyof CheckoutFormState) => {
     setTouched((prev) => ({ ...prev, [field]: true }));
-    const result = validateCustomer(formData);
+    const result = validateCustomer({
+      ...formData,
+      paymentMethod: effectivePaymentMethod,
+    });
     if (result.errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: result.errors[field] }));
     }
@@ -238,6 +282,7 @@ export default function CheckoutPage() {
   const handleAutofillAccount = () => {
     if (!user) return;
     const cityProvince = user.address?.cityProvince || "Phnom Penh";
+    const targetIsPP = isPhnomPenh(cityProvince);
     setFormData((prev) => ({
       ...prev,
       name: user.name,
@@ -246,14 +291,12 @@ export default function CheckoutPage() {
       telegram: user.telegram || "",
       cityProvince,
       khanDistrict:
-        user.address?.khanDistrict ||
-        (cityProvince === "Phnom Penh" ? "Boeng Keng Kang (BKK)" : ""),
+        user.address?.khanDistrict || (targetIsPP ? PHNOM_PENH_KHANS[0] : ""),
       sangkatCommune: user.address?.sangkatCommune || "",
       streetAddress:
         user.address?.streetAddress || user.address?.street || "",
       landmark: user.address?.landmark || "",
-      shippingMethod:
-        cityProvince === "Phnom Penh" ? "phnom_penh_express" : "provincial",
+      shippingMethod: targetIsPP ? "phnom_penh_express" : "provincial",
     }));
     setErrors({});
   };
@@ -261,17 +304,23 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (!isAuthLoaded || !user || prefilledRef.current) return;
     prefilledRef.current = true;
+    const hasSavedCity = Boolean(user.address?.cityProvince);
     const cityProvince = user.address?.cityProvince || "Phnom Penh";
+    const targetIsPP = isPhnomPenh(cityProvince);
     setFormData((prev) => ({
       ...prev,
       name: prev.name || user.name,
       email: prev.email || user.email,
       phone: prev.phone || user.phone || "",
       telegram: prev.telegram || user.telegram || "",
-      cityProvince: user.address?.cityProvince ? cityProvince : prev.cityProvince,
+      cityProvince: hasSavedCity ? cityProvince : prev.cityProvince,
       khanDistrict:
         user.address?.khanDistrict ||
-        (cityProvince === "Phnom Penh" ? prev.khanDistrict : ""),
+        (hasSavedCity
+          ? targetIsPP
+            ? PHNOM_PENH_KHANS[0]
+            : ""
+          : prev.khanDistrict),
       sangkatCommune: prev.sangkatCommune || user.address?.sangkatCommune || "",
       streetAddress:
         prev.streetAddress ||
@@ -279,16 +328,18 @@ export default function CheckoutPage() {
         user.address?.street ||
         "",
       landmark: prev.landmark || user.address?.landmark || "",
-      shippingMethod:
-        user.address?.cityProvince && cityProvince !== "Phnom Penh"
-          ? "provincial"
-          : prev.shippingMethod,
+      shippingMethod: hasSavedCity
+        ? targetIsPP
+          ? "phnom_penh_express"
+          : "provincial"
+        : prev.shippingMethod,
     }));
   }, [isAuthLoaded, user]);
 
   const handleApplySampleAddress = (index: number) => {
     const sample = SAMPLE_CHECKOUT_ADDRESSES[index];
     if (!sample) return;
+    const targetIsPP = isPhnomPenh(sample.cityProvince);
     setFormData((prev) => ({
       ...prev,
       name: sample.name,
@@ -300,10 +351,7 @@ export default function CheckoutPage() {
       sangkatCommune: sample.sangkatCommune,
       streetAddress: sample.streetAddress,
       landmark: sample.landmark,
-      shippingMethod:
-        sample.cityProvince === "Phnom Penh"
-          ? "phnom_penh_express"
-          : "provincial",
+      shippingMethod: targetIsPP ? "phnom_penh_express" : "provincial",
     }));
     setErrors({});
   };
@@ -337,20 +385,25 @@ export default function CheckoutPage() {
       name: true,
       email: true,
       phone: true,
+      telegram: true,
       cityProvince: true,
       streetAddress: true,
+      orderNotes: true,
     };
-    if (formData.cityProvince === "Phnom Penh") {
+    if (isPP) {
       allTouched.khanDistrict = true;
     }
-    if (formData.paymentMethod === "card") {
+    if (effectivePaymentMethod === "card") {
       allTouched.cardNumber = true;
       allTouched.cardExpiry = true;
       allTouched.cardCvc = true;
     }
     setTouched(allTouched);
 
-    const validation = validateCustomer(formData);
+    const validation = validateCustomer({
+      ...formData,
+      paymentMethod: effectivePaymentMethod,
+    });
     if (!validation.isValid) {
       setErrors(validation.errors);
       setSubmitError("Please fix the highlighted fields below before placing your order.");
@@ -360,12 +413,16 @@ export default function CheckoutPage() {
       return;
     }
 
+    const subLocation = formatCambodiaSubLocation(
+      formData.cityProvince,
+      formData.sangkatCommune,
+      formData.khanDistrict
+    );
     const fullAddressString = [
       formData.streetAddress?.trim(),
-      formData.sangkatCommune ? `Sangkat ${formData.sangkatCommune.trim()}` : null,
-      formData.khanDistrict ? `Khan ${formData.khanDistrict.trim()}` : null,
+      subLocation || null,
       formData.cityProvince,
-      formData.landmark ? `(Landmark: ${formData.landmark.trim()})` : null,
+      formData.landmark?.trim() ? `(Landmark: ${formData.landmark.trim()})` : null,
       "Cambodia",
     ]
       .filter(Boolean)
@@ -454,11 +511,11 @@ export default function CheckoutPage() {
           streetAddress: formData.streetAddress.trim(),
           landmark: formData.landmark?.trim() || undefined,
           shippingMethod: activeShippingMethod,
-          paymentMethod: formData.paymentMethod || "khqr",
+          paymentMethod: effectivePaymentMethod,
           orderNotes: formData.orderNotes?.trim() || undefined,
         },
         items: itemsPayload,
-        currency: "USD",
+        currency: effectivePaymentMethod === "khqr" ? khqrCurrency : "USD",
       });
 
       setIsSubmitted(true);
@@ -472,6 +529,33 @@ export default function CheckoutPage() {
           ? err.message
           : "Unable to place your order right now. Please try again.";
       setSubmitError(message);
+
+      const knownFields = new Set([
+        "name",
+        "email",
+        "phone",
+        "telegram",
+        "cityProvince",
+        "khanDistrict",
+        "sangkatCommune",
+        "streetAddress",
+        "landmark",
+        "orderNotes",
+        "paymentMethod",
+        "cardNumber",
+        "cardExpiry",
+        "cardCvc",
+      ]);
+      if (err instanceof ApiError && err.field && knownFields.has(err.field)) {
+        const key = err.field as keyof ValidationErrors;
+        setTouched((prev) => ({ ...prev, [key]: true }));
+        setErrors((prev) => ({ ...prev, [key]: message }));
+        const elem = document.getElementById(`field-${key}`);
+        if (elem) {
+          elem.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setIsSubmitting(false);
@@ -661,51 +745,71 @@ export default function CheckoutPage() {
         </div>
       )}
 
-      <div className="mb-8 border border-border bg-paper p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
-        <div className="text-xs">
-          <span className="font-semibold text-ink">
-            Cambodia Express Autofill:
-          </span>{" "}
-          <span className="text-ink-soft font-mono">
-            {user
-              ? `Signed in as ${user.name}`
-              : "Pre-fill realistic Cambodia address"}
-          </span>
+      {(user || checkoutConfig.allowDemoAutofill) ? (
+        <div className="mb-8 border border-border bg-paper p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
+          <div className="text-xs flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-ink">
+              Cambodia Express Autofill:
+            </span>
+            <span className="text-ink-soft font-mono">
+              {user
+                ? `Signed in as ${user.name}`
+                : "Pre-fill a sample Cambodia address"}
+            </span>
+            {checkoutConfig.allowDemoAutofill && !user && (
+              <span className="border border-border-strong bg-canvas px-1.5 py-0.5 text-[10px] font-mono uppercase text-ink-soft">
+                Demo
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {user && (
+              <button
+                type="button"
+                onClick={handleAutofillAccount}
+                className="min-h-[44px] border border-ink bg-canvas px-3 py-1.5 text-[11px] font-mono text-ink hover:bg-paper transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+              >
+                Fill from Saved Profile
+              </button>
+            )}
+            {checkoutConfig.allowDemoAutofill && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleApplySampleAddress(0)}
+                  className="min-h-[44px] border border-border bg-canvas px-3 py-1.5 text-[11px] font-mono text-ink hover:border-ink hover:bg-paper transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+                >
+                  Sample: Phnom Penh (BKK1)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplySampleAddress(1)}
+                  className="min-h-[44px] border border-border bg-canvas px-3 py-1.5 text-[11px] font-mono text-ink hover:border-ink hover:bg-paper transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+                >
+                  Sample: Siem Reap (Wat Bo)
+                </button>
+              </>
+            )}
+            {!user && (
+              <Link
+                href="/login?redirect=/checkout"
+                className="inline-flex min-h-[44px] items-center text-[11px] font-mono text-ink-soft hover:text-ink underline ml-1"
+              >
+                Sign In &rarr;
+              </Link>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {user && (
-            <button
-              type="button"
-              onClick={handleAutofillAccount}
-              className="border border-ink bg-canvas px-3 py-1.5 text-[11px] font-mono text-ink hover:bg-paper transition-all cursor-pointer"
-            >
-              Fill from Saved Profile
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => handleApplySampleAddress(0)}
-            className="border border-border bg-canvas px-3 py-1.5 text-[11px] font-mono text-ink hover:border-ink hover:bg-paper transition-all cursor-pointer"
+      ) : (
+        <div className="mb-8 flex justify-end">
+          <Link
+            href="/login?redirect=/checkout"
+            className="inline-flex min-h-[44px] items-center text-xs font-mono text-ink-soft hover:text-ink underline"
           >
-            Sample: Phnom Penh (BKK1)
-          </button>
-          <button
-            type="button"
-            onClick={() => handleApplySampleAddress(1)}
-            className="border border-border bg-canvas px-3 py-1.5 text-[11px] font-mono text-ink hover:border-ink hover:bg-paper transition-all cursor-pointer"
-          >
-            Sample: Siem Reap (Wat Bo)
-          </button>
-          {!user && (
-            <Link
-              href="/login?redirect=/checkout"
-              className="text-[11px] font-mono text-ink-soft hover:text-ink underline ml-1"
-            >
-              Sign In &rarr;
-            </Link>
-          )}
+            Have an account? Sign in for saved address &rarr;
+          </Link>
         </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
         <div className="lg:col-span-7">
@@ -769,7 +873,7 @@ export default function CheckoutPage() {
                   )}
                 </div>
 
-                <div>
+                <div id="field-telegram">
                   <label className="type-label block text-xs uppercase tracking-wider text-ink mb-1">
                     Telegram Username{" "}
                     <span className="text-ink-soft text-[10px] lowercase">
@@ -780,9 +884,19 @@ export default function CheckoutPage() {
                     type="text"
                     value={formData.telegram || ""}
                     onChange={(e) => handleChange("telegram", e.target.value)}
+                    onBlur={() => handleBlur("telegram")}
                     placeholder="e.g. @sopheachan"
-                    className="w-full border border-border bg-paper px-3.5 py-2.5 text-xs text-ink placeholder:text-ink-soft/40 focus:border-ink focus:outline-none font-mono"
+                    className={`w-full border bg-paper px-3.5 py-2.5 text-xs text-ink placeholder:text-ink-soft/40 focus:outline-none font-mono ${
+                      touched.telegram && errors.telegram
+                        ? "border-ctrl-red"
+                        : "border-border focus:border-ink"
+                    }`}
                   />
+                  {touched.telegram && errors.telegram && (
+                    <p role="alert" className="mt-1 text-[11px] text-ctrl-red font-mono">
+                      {errors.telegram}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -832,7 +946,12 @@ export default function CheckoutPage() {
                     onChange={(e) =>
                       handleChange("cityProvince", e.target.value)
                     }
-                    className="w-full border border-border bg-paper px-3.5 py-2.5 text-xs text-ink focus:border-ink focus:outline-none font-mono"
+                    onBlur={() => handleBlur("cityProvince")}
+                    className={`w-full border bg-paper px-3.5 py-2.5 text-xs text-ink focus:outline-none font-mono ${
+                      touched.cityProvince && errors.cityProvince
+                        ? "border-ctrl-red"
+                        : "border-border focus:border-ink"
+                    }`}
                   >
                     {CAMBODIA_PROVINCES.map((prov) => (
                       <option key={prov} value={prov}>
@@ -840,9 +959,14 @@ export default function CheckoutPage() {
                       </option>
                     ))}
                   </select>
+                  {touched.cityProvince && errors.cityProvince && (
+                    <p role="alert" className="mt-1 text-[11px] text-ctrl-red font-mono">
+                      {errors.cityProvince}
+                    </p>
+                  )}
                 </div>
 
-                {formData.cityProvince === "Phnom Penh" ? (
+                {isPP ? (
                   <div id="field-khanDistrict">
                     <label className="type-label block text-xs uppercase tracking-wider text-ink mb-1">
                       Khan / District <span className="text-ctrl-red">*</span>
@@ -852,7 +976,12 @@ export default function CheckoutPage() {
                       onChange={(e) =>
                         handleChange("khanDistrict", e.target.value)
                       }
-                      className="w-full border border-border bg-paper px-3.5 py-2.5 text-xs text-ink focus:border-ink focus:outline-none font-mono"
+                      onBlur={() => handleBlur("khanDistrict")}
+                      className={`w-full border bg-paper px-3.5 py-2.5 text-xs text-ink focus:outline-none font-mono ${
+                        touched.khanDistrict && errors.khanDistrict
+                          ? "border-ctrl-red"
+                          : "border-border focus:border-ink"
+                      }`}
                     >
                       {PHNOM_PENH_KHANS.map((khan) => (
                         <option key={khan} value={khan}>
@@ -860,9 +989,14 @@ export default function CheckoutPage() {
                         </option>
                       ))}
                     </select>
+                    {touched.khanDistrict && errors.khanDistrict && (
+                      <p role="alert" className="mt-1 text-[11px] text-ctrl-red font-mono">
+                        {errors.khanDistrict}
+                      </p>
+                    )}
                   </div>
                 ) : (
-                  <div>
+                  <div id="field-khanDistrict">
                     <label className="type-label block text-xs uppercase tracking-wider text-ink mb-1">
                       District / Krong
                     </label>
@@ -872,9 +1006,19 @@ export default function CheckoutPage() {
                       onChange={(e) =>
                         handleChange("khanDistrict", e.target.value)
                       }
+                      onBlur={() => handleBlur("khanDistrict")}
                       placeholder="e.g. Krong Siem Reap"
-                      className="w-full border border-border bg-paper px-3.5 py-2.5 text-xs text-ink placeholder:text-ink-soft/40 focus:border-ink focus:outline-none font-mono"
+                      className={`w-full border bg-paper px-3.5 py-2.5 text-xs text-ink placeholder:text-ink-soft/40 focus:outline-none font-mono ${
+                        touched.khanDistrict && errors.khanDistrict
+                          ? "border-ctrl-red"
+                          : "border-border focus:border-ink"
+                      }`}
                     />
+                    {touched.khanDistrict && errors.khanDistrict && (
+                      <p role="alert" className="mt-1 text-[11px] text-ctrl-red font-mono">
+                        {errors.khanDistrict}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -950,7 +1094,7 @@ export default function CheckoutPage() {
               </div>
 
               <div className="space-y-3">
-                {formData.cityProvince === "Phnom Penh" ? (
+                {isPP ? (
                   <>
                     <label
                       className={`flex items-center justify-between p-3.5 border transition-all cursor-pointer ${
@@ -1072,7 +1216,7 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            <div className="space-y-4">
+            <div id="field-paymentMethod" className="space-y-4">
               <div className="flex items-center gap-2 border-b border-border pb-2">
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ink text-[10px] font-mono font-bold text-paper">
                   4
@@ -1082,12 +1226,16 @@ export default function CheckoutPage() {
                 </h2>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div
+                className={`grid gap-2 ${
+                  checkoutConfig.allowDemoCard ? "grid-cols-3" : "grid-cols-2"
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => handleChange("paymentMethod", "khqr")}
-                  className={`p-3 border text-center transition-all cursor-pointer ${
-                    formData.paymentMethod === "khqr"
+                  className={`min-h-[44px] p-3 border text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red ${
+                    effectivePaymentMethod === "khqr"
                       ? "border-ink bg-canvas font-semibold text-ink"
                       : "border-border bg-paper text-ink-soft hover:text-ink"
                   }`}
@@ -1103,8 +1251,8 @@ export default function CheckoutPage() {
                 <button
                   type="button"
                   onClick={() => handleChange("paymentMethod", "cod")}
-                  className={`p-3 border text-center transition-all cursor-pointer ${
-                    formData.paymentMethod === "cod"
+                  className={`min-h-[44px] p-3 border text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red ${
+                    effectivePaymentMethod === "cod"
                       ? "border-ink bg-canvas font-semibold text-ink"
                       : "border-border bg-paper text-ink-soft hover:text-ink"
                   }`}
@@ -1115,25 +1263,35 @@ export default function CheckoutPage() {
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleChange("paymentMethod", "card")}
-                  className={`p-3 border text-center transition-all cursor-pointer ${
-                    formData.paymentMethod === "card"
-                      ? "border-ink bg-canvas font-semibold text-ink"
-                      : "border-border bg-paper text-ink-soft hover:text-ink"
-                  }`}
-                >
-                  <span className="text-xs block">Debit / Credit</span>
-                  <span className="text-[9px] font-mono text-ink-soft">
-                    Visa / Mastercard
-                  </span>
-                </button>
+                {checkoutConfig.allowDemoCard && (
+                  <button
+                    type="button"
+                    onClick={() => handleChange("paymentMethod", "card")}
+                    className={`min-h-[44px] p-3 border text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red ${
+                      effectivePaymentMethod === "card"
+                        ? "border-ink bg-canvas font-semibold text-ink"
+                        : "border-border bg-paper text-ink-soft hover:text-ink"
+                    }`}
+                  >
+                    <span className="text-xs block">
+                      Card (Demo)
+                    </span>
+                    <span className="text-[9px] font-mono text-ink-soft">
+                      Test Mode Only
+                    </span>
+                  </button>
+                )}
               </div>
 
-              {formData.paymentMethod === "khqr" && (
-                <div className="border border-border bg-paper p-4 space-y-2 text-xs font-mono text-ink-soft">
-                  <div className="flex items-center justify-between border-b border-border pb-2.5">
+              {errors.paymentMethod && (
+                <p role="alert" className="text-[11px] text-ctrl-red font-mono">
+                  {errors.paymentMethod}
+                </p>
+              )}
+
+              {effectivePaymentMethod === "khqr" && (
+                <div className="border border-border bg-paper p-4 space-y-3 text-xs font-mono text-ink-soft">
+                  <div className="flex items-center justify-between border-b border-border pb-2.5 gap-2">
                     <div className="flex items-center gap-2">
                       <span className="inline-block bg-[#E1232E] text-white font-bold text-[10px] px-2 py-0.5 rounded-xs">
                         KHQR
@@ -1143,20 +1301,63 @@ export default function CheckoutPage() {
                       </span>
                     </div>
                     <span className="font-bold text-ink">
-                      ${totals.total.toFixed(2)} USD
+                      {khqrCurrency === "KHR"
+                        ? `${totals.totalKhr.toLocaleString("en-US")} ៛`
+                        : `$${totals.total.toFixed(2)} USD`}
                     </span>
                   </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-ink">
+                      KHQR Currency:
+                    </span>
+                    <div
+                      role="radiogroup"
+                      aria-label="Select KHQR currency"
+                      className="flex gap-2"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={khqrCurrency === "USD"}
+                        onClick={() => setKhqrCurrency("USD")}
+                        className={`min-h-[44px] border px-3 py-1.5 text-[11px] font-mono transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red ${
+                          khqrCurrency === "USD"
+                            ? "border-ink bg-ink text-paper font-semibold"
+                            : "border-border bg-canvas text-ink hover:border-ink"
+                        }`}
+                      >
+                        USD (${totals.total.toFixed(2)})
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={khqrCurrency === "KHR"}
+                        onClick={() => setKhqrCurrency("KHR")}
+                        className={`min-h-[44px] border px-3 py-1.5 text-[11px] font-mono transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red ${
+                          khqrCurrency === "KHR"
+                            ? "border-ink bg-ink text-paper font-semibold"
+                            : "border-border bg-canvas text-ink hover:border-ink"
+                        }`}
+                      >
+                        KHR ({totals.totalKhr.toLocaleString("en-US")} ៛)
+                      </button>
+                    </div>
+                  </div>
+
                   <p className="text-[11px] leading-relaxed">
                     A live EMVCo Bakong KHQR code for{" "}
                     <strong className="text-ink">
-                      ${totals.total.toFixed(2)} USD
+                      {khqrCurrency === "KHR"
+                        ? `${totals.totalKhr.toLocaleString("en-US")} KHR`
+                        : `$${totals.total.toFixed(2)} USD`}
                     </strong>{" "}
                     will be generated immediately after you submit your order.
                   </p>
                 </div>
               )}
 
-              {formData.paymentMethod === "cod" && (
+              {effectivePaymentMethod === "cod" && (
                 <div className="border border-border bg-paper p-4 text-xs font-mono text-ink-soft space-y-2">
                   <p className="text-ink font-semibold">
                     Pay upon parcel arrival:
@@ -1175,20 +1376,24 @@ export default function CheckoutPage() {
                 </div>
               )}
 
-              {formData.paymentMethod === "card" && (
+              {checkoutConfig.allowDemoCard && effectivePaymentMethod === "card" && (
                 <div className="border border-border bg-canvas p-4 space-y-3">
+                  <p className="text-[11px] font-mono text-ink-soft">
+                    Demo card mode only. Do not enter real card details.
+                  </p>
                   <div id="field-cardNumber">
                     <label className="type-label block text-[11px] uppercase tracking-wider text-ink mb-1">
                       Card Number
                     </label>
                     <input
                       type="text"
+                      inputMode="numeric"
                       value={formData.cardNumber}
                       onChange={(e) =>
                         handleChange("cardNumber", e.target.value)
                       }
                       onBlur={() => handleBlur("cardNumber")}
-                      placeholder="4242 4242 4242 4242"
+                      placeholder="16 digits"
                       className={`w-full border bg-paper px-3 py-2 text-xs text-ink font-mono focus:outline-none ${
                         touched.cardNumber && errors.cardNumber
                           ? "border-ctrl-red"
@@ -1196,7 +1401,7 @@ export default function CheckoutPage() {
                       }`}
                     />
                     {touched.cardNumber && errors.cardNumber && (
-                      <p className="mt-1 text-[11px] text-ctrl-red font-mono">
+                      <p role="alert" className="mt-1 text-[11px] text-ctrl-red font-mono">
                         {errors.cardNumber}
                       </p>
                     )}
@@ -1208,12 +1413,13 @@ export default function CheckoutPage() {
                       </label>
                       <input
                         type="text"
+                        inputMode="numeric"
                         value={formData.cardExpiry}
                         onChange={(e) =>
                           handleChange("cardExpiry", e.target.value)
                         }
                         onBlur={() => handleBlur("cardExpiry")}
-                        placeholder="12/28"
+                        placeholder="MM/YY"
                         className={`w-full border bg-paper px-3 py-2 text-xs text-ink font-mono focus:outline-none ${
                           touched.cardExpiry && errors.cardExpiry
                             ? "border-ctrl-red"
@@ -1221,7 +1427,7 @@ export default function CheckoutPage() {
                         }`}
                       />
                       {touched.cardExpiry && errors.cardExpiry && (
-                        <p className="mt-1 text-[11px] text-ctrl-red font-mono">
+                        <p role="alert" className="mt-1 text-[11px] text-ctrl-red font-mono">
                           {errors.cardExpiry}
                         </p>
                       )}
@@ -1232,12 +1438,13 @@ export default function CheckoutPage() {
                       </label>
                       <input
                         type="text"
+                        inputMode="numeric"
                         value={formData.cardCvc}
                         onChange={(e) =>
                           handleChange("cardCvc", e.target.value)
                         }
                         onBlur={() => handleBlur("cardCvc")}
-                        placeholder="888"
+                        placeholder="3 or 4 digits"
                         className={`w-full border bg-paper px-3 py-2 text-xs text-ink font-mono focus:outline-none ${
                           touched.cardCvc && errors.cardCvc
                             ? "border-ctrl-red"
@@ -1245,7 +1452,7 @@ export default function CheckoutPage() {
                         }`}
                       />
                       {touched.cardCvc && errors.cardCvc && (
-                        <p className="mt-1 text-[11px] text-ctrl-red font-mono">
+                        <p role="alert" className="mt-1 text-[11px] text-ctrl-red font-mono">
                           {errors.cardCvc}
                         </p>
                       )}
@@ -1255,7 +1462,7 @@ export default function CheckoutPage() {
               )}
             </div>
 
-            <div>
+            <div id="field-orderNotes">
               <label className="type-label block text-xs uppercase tracking-wider text-ink mb-1">
                 Special Delivery Notes{" "}
                 <span className="text-ink-soft text-[10px] lowercase">
@@ -1265,10 +1472,20 @@ export default function CheckoutPage() {
               <textarea
                 value={formData.orderNotes || ""}
                 onChange={(e) => handleChange("orderNotes", e.target.value)}
+                onBlur={() => handleBlur("orderNotes")}
                 rows={2}
                 placeholder="e.g. Call before coming, leave with building security guard."
-                className="w-full border border-border bg-paper px-3.5 py-2 text-xs text-ink placeholder:text-ink-soft/40 focus:border-ink focus:outline-none font-mono"
+                className={`w-full border bg-paper px-3.5 py-2 text-xs text-ink placeholder:text-ink-soft/40 focus:outline-none font-mono ${
+                  touched.orderNotes && errors.orderNotes
+                    ? "border-ctrl-red"
+                    : "border-border focus:border-ink"
+                }`}
               />
+              {touched.orderNotes && errors.orderNotes && (
+                <p role="alert" className="mt-1 text-[11px] text-ctrl-red font-mono">
+                  {errors.orderNotes}
+                </p>
+              )}
             </div>
 
             <div className="pt-4 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -1298,8 +1515,10 @@ export default function CheckoutPage() {
                       ? "Retry Stock Check to Order"
                       : isPending || isSubmitting
                         ? "Creating Order..."
-                        : formData.paymentMethod === "khqr"
-                          ? `Generate KHQR - $${totals.total.toFixed(2)} USD`
+                        : effectivePaymentMethod === "khqr"
+                          ? khqrCurrency === "KHR"
+                            ? `Generate KHQR - ${totals.totalKhr.toLocaleString("en-US")} KHR`
+                            : `Generate KHQR - $${totals.total.toFixed(2)} USD`
                           : `Confirm Order - $${totals.total.toFixed(2)} USD`}
               </button>
             </div>

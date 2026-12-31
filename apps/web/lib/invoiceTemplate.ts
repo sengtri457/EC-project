@@ -1,5 +1,5 @@
 import { Order } from "@/types";
-import { toKhr } from "./cambodiaLocations";
+import { formatCambodiaSubLocation, toKhr } from "./cambodiaLocations";
 
 function escapeHtml(str: string): string {
   return str
@@ -19,8 +19,12 @@ export function buildInvoiceHtml(order: Order): string {
   const safeTracking = escapeHtml(order.trackingNumber || `KH-${order.id.slice(-7)}`);
 
   const street = escapeHtml(order.customer.streetAddress || order.customer.address);
-  const sangkat = order.customer.sangkatCommune ? escapeHtml(order.customer.sangkatCommune) : "";
-  const khan = order.customer.khanDistrict ? escapeHtml(order.customer.khanDistrict) : "";
+  const subLocationRaw = formatCambodiaSubLocation(
+    order.customer.cityProvince,
+    order.customer.sangkatCommune,
+    order.customer.khanDistrict
+  );
+  const subLocation = subLocationRaw ? escapeHtml(subLocationRaw) : "";
   const cityProv = escapeHtml(order.customer.cityProvince || "Phnom Penh");
   const landmark = order.customer.landmark ? escapeHtml(order.customer.landmark) : "";
 
@@ -381,7 +385,7 @@ export function buildInvoiceHtml(order: Order): string {
         <div class="section-title">Delivery Destination</div>
         <div class="recipient-name">${safeName}</div>
         <div class="address-text">${street}</div>
-        ${sangkat ? `<div class="address-text">Sangkat ${sangkat}${khan ? `, Khan ${khan}` : ""}</div>` : ""}
+        ${subLocation ? `<div class="address-text">${subLocation}</div>` : ""}
         <div class="address-text">${cityProv}, Cambodia</div>
         ${landmark ? `<div class="address-text" style="font-style: italic; color: #777; margin-top: 3px;">Landmark: "${landmark}"</div>` : ""}
       </div>

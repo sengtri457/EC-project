@@ -9,6 +9,10 @@ VALID_SHIPPING_METHODS = (
 )
 
 
+def is_phnom_penh(city_province: str | None) -> bool:
+    return (city_province or "").strip().lower() == "phnom penh"
+
+
 def calculate_shipping(
     subtotal: Decimal,
     shipping_method: str = "phnom_penh_express",
@@ -17,7 +21,7 @@ def calculate_shipping(
     city = (city_province or "Phnom Penh").strip()
     method = (shipping_method or "phnom_penh_express").strip().lower()
 
-    if city != "Phnom Penh" or method == "provincial":
+    if not is_phnom_penh(city) or method == "provincial":
         return Decimal("2.50")
     if subtotal >= FREE_PP_SHIPPING_THRESHOLD:
         return Decimal("0.00")
