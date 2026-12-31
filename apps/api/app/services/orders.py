@@ -29,7 +29,7 @@ ALLOWED_ORDER_STATUS_TRANSITIONS: dict[str, set[str]] = {
     "pending_payment": {"paid", "cancelled"},
     "paid": {"processing", "shipped", "cancelled"},
     "processing": {"shipped", "delivered", "cancelled"},
-    "shipped": {"delivered"},
+    "shipped": {"delivered", "cancelled"},
     "delivered": set(),
     "cancelled": set(),
 }
@@ -89,8 +89,11 @@ def update_order_status(order: Order, new_status: str) -> Order:
 
     if clean_status == "cancelled":
         restore_order_stock(order)
-        if payment is not None and payment.status == "pending":
-            payment.status = "failed"
+        if payment is not None:
+            if payment.status == "paid":
+                payment.status = "refunded"
+            elif payment.status == "pending":
+                payment.status = "failed"
     elif clean_status == "paid" and payment is not None and payment.status != "paid":
         payment.status = "paid"
         payment.paid_at = payment.paid_at or now
@@ -105,6 +108,35 @@ def update_order_status(order: Order, new_status: str) -> Order:
         payment.paid_at = payment.paid_at or now
 
     order.status = clean_status
+    db.session.commit()
+    return order
+
+
+def cancel_customer_order(order: Order) -> Order:
+    if order.status == "cancelled":
+        raise OrderValidationError(
+            "This order is already cancelled.",
+            status_code=409,
+            field="status",
+        )
+    payment = order.latest_payment
+    if payment is not None and payment.status == "paid":
+        raise OrderValidationError(
+            "Paid orders cannot be cancelled online. Please contact support.",
+            status_code=409,
+            field="status",
+        )
+    if order.status != "pending_payment":
+        raise OrderValidationError(
+            "Only unpaid orders awaiting payment can be cancelled online.",
+            status_code=409,
+            field="status",
+        )
+
+    restore_order_stock(order)
+    if payment is not None and payment.status == "pending":
+        payment.status = "failed"
+    order.status = "cancelled"
     db.session.commit()
     return order
 
@@ -367,14 +399,70 @@ def get_order_by_code(order_code: str) -> Order | None:
     return db.session.query(Order).filter_by(order_code=order_code).first()
 
 
+def _format_order_response(
+    order: Order,
+    config: dict,
+    *,
+    idempotent_replay: bool = False,
+) -> dict:
+    response = {"order": order.to_dict(), "receiptToken": order.receipt_token}
+    khqr = build_khqr_payload_for_order(order, config)
+    if khqr is not None:
+        response["khqr"] = khqr
+    if idempotent_replay:
+        response["idempotentReplay"] = True
+    return response
+
+
+def _verify_idempotent_owner(
+    existing: Order,
+    payload: dict,
+    authenticated_customer: Customer | None,
+) -> None:
+    if authenticated_customer is not None:
+        if existing.customer_id != authenticated_customer.id:
+            raise OrderValidationError(
+                "Idempotency-Key is already in use.",
+                status_code=409,
+            )
+        return
+
+    raw_customer = payload.get("customer")
+    submitted_email = (
+        str(raw_customer.get("email") or "").strip().lower()
+        if isinstance(raw_customer, dict)
+        else ""
+    )
+    stored_email = (existing.recipient_email or "").strip().lower()
+    if not submitted_email or not secrets.compare_digest(submitted_email, stored_email):
+        raise OrderValidationError(
+            "Idempotency-Key is already in use.",
+            status_code=409,
+        )
+
+
 def create_order(
     payload: dict,
     config: dict,
     *,
     authenticated_customer: Customer | None = None,
+    idempotency_key: str | None = None,
 ) -> dict:
     if not isinstance(payload, dict):
         raise OrderValidationError("Request body must be a JSON object.")
+
+    clean_key = (idempotency_key or "").strip() or None
+    if clean_key and len(clean_key) > 128:
+        raise OrderValidationError(
+            "Idempotency-Key must be 128 characters or fewer.",
+            status_code=400,
+        )
+
+    if clean_key:
+        existing = db.session.query(Order).filter_by(idempotency_key=clean_key).first()
+        if existing is not None:
+            _verify_idempotent_owner(existing, payload, authenticated_customer)
+            return _format_order_response(existing, config, idempotent_replay=True)
 
     expire_stale_khqr_orders()
     customer_data = _validate_customer_payload(payload.get("customer"))
@@ -528,6 +616,7 @@ def create_order(
     order = Order(
         order_code=order_code,
         receipt_token=secrets.token_urlsafe(24),
+        idempotency_key=clean_key,
         tracking_number=_generate_tracking_number(),
         customer_id=customer.id,
         recipient_name=customer_data["name"],
@@ -601,9 +690,17 @@ def create_order(
     )
 
     db.session.add(order)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        if clean_key:
+            db.session.rollback()
+            existing = (
+                db.session.query(Order).filter_by(idempotency_key=clean_key).first()
+            )
+            if existing is not None:
+                _verify_idempotent_owner(existing, payload, authenticated_customer)
+                return _format_order_response(existing, config, idempotent_replay=True)
+        raise
 
-    response = {"order": order.to_dict(), "receiptToken": order.receipt_token}
-    if payment_method == "khqr":
-        response["khqr"] = build_khqr_payload_for_order(order, config)
-    return response
+    return _format_order_response(order, config)

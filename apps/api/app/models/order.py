@@ -28,6 +28,7 @@ class Order(db.Model):
         index=True,
         default=lambda: secrets.token_urlsafe(24),
     )
+    idempotency_key = db.Column(db.String(128), unique=True, nullable=True, index=True)
     tracking_number = db.Column(db.String(64), nullable=False)
     customer_id = db.Column(
         db.Integer,

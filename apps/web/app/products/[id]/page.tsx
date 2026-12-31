@@ -14,7 +14,7 @@ import {
 import AddToCartButton from "@/components/AddToCartButton";
 import ShareButtons from "@/components/ShareButtons";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,

@@ -196,7 +196,7 @@ describe("static SEO hygiene", () => {
     }
 
     const productPage = readWeb("app/products/[id]/page.tsx");
-    expect(productPage).toContain("export const revalidate = 60");
+    expect(productPage).toContain('export const dynamic = "force-dynamic"');
     expect(productPage).toContain("siteName: SITE_NAME");
     expect(productPage).toContain('locale: "en_US"');
 
@@ -206,7 +206,7 @@ describe("static SEO hygiene", () => {
     expect(catalogPage).toContain('"/opengraph-image"');
 
     const api = readWeb("lib/api.ts");
-    expect(api).toContain("revalidate: 60");
+    expect(api).toContain('cache: "no-store"');
     const orderFnSlice = api.slice(api.indexOf("export async function serverGetOrderByCode"));
     expect(orderFnSlice.slice(0, 600)).toContain('cache: "no-store"');
   });

@@ -1,13 +1,19 @@
 import secrets
+import time
 from datetime import datetime, timezone
 from flask import Blueprint, current_app, jsonify, request, session
 from app.extensions import db
-from app.models import AdminUser
-from app.routes.customer_auth import _as_utc, get_authenticated_customer
+from app.models import AdminUser, Order
+from app.routes.customer_auth import (
+    _as_utc,
+    _is_allowed_origin,
+    get_authenticated_customer,
+)
 from app.services.khqr import check_bakong_payment
 from app.services.orders import (
     OrderValidationError,
     build_khqr_payload_for_order,
+    cancel_customer_order,
     create_order,
     expire_stale_khqr_orders,
     get_order_by_code,
@@ -16,6 +22,20 @@ from app.services.orders import (
 from app.services.phone import phones_match
 
 orders_bp = Blueprint("orders", __name__, url_prefix="/api")
+
+MAX_LOOKUP_ATTEMPTS = 10
+LOOKUP_WINDOW_SECONDS = 900
+_LOOKUP_ATTEMPTS: dict[str, list[float]] = {}
+
+
+def _prune_lookup_attempts(client_key: str, now: float) -> list[float]:
+    cutoff = now - LOOKUP_WINDOW_SECONDS
+    recent = [ts for ts in _LOOKUP_ATTEMPTS.get(client_key, []) if ts >= cutoff]
+    if recent:
+        _LOOKUP_ATTEMPTS[client_key] = recent
+    else:
+        _LOOKUP_ATTEMPTS.pop(client_key, None)
+    return recent
 
 
 def _has_order_access(order) -> bool:
@@ -55,12 +75,16 @@ def get_checkout_config():
 
 @orders_bp.post("/orders")
 def post_order():
+    if not _is_allowed_origin():
+        return jsonify({"error": "Origin not allowed"}), 403
+
     payload = request.get_json(silent=True)
     try:
         result = create_order(
             payload,
             current_app.config,
             authenticated_customer=get_authenticated_customer(),
+            idempotency_key=request.headers.get("Idempotency-Key"),
         )
     except OrderValidationError as exc:
         db.session.rollback()
@@ -68,11 +92,28 @@ def post_order():
         if exc.field:
             body["field"] = exc.field
         return jsonify(body), exc.status_code
-    return jsonify(result), 201
+    status_code = 200 if result.get("idempotentReplay") else 201
+    return jsonify(result), status_code
 
 
 @orders_bp.post("/orders/lookup")
 def lookup_order():
+    if not _is_allowed_origin():
+        return jsonify({"error": "Origin not allowed"}), 403
+
+    client_key = request.remote_addr or "local"
+    now = time.monotonic()
+    recent = _prune_lookup_attempts(client_key, now)
+    if len(recent) >= MAX_LOOKUP_ATTEMPTS:
+        return (
+            jsonify(
+                {"error": "Too many order lookup attempts. Please try again later."}
+            ),
+            429,
+        )
+    recent.append(now)
+    _LOOKUP_ATTEMPTS[client_key] = recent
+
     expire_stale_khqr_orders()
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
@@ -131,8 +172,38 @@ def get_order(order_code: str):
     return jsonify(response), 200
 
 
+@orders_bp.post("/orders/<string:order_code>/cancel")
+def cancel_order(order_code: str):
+    if not _is_allowed_origin():
+        return jsonify({"error": "Origin not allowed"}), 403
+
+    expire_stale_khqr_orders()
+    query = db.session.query(Order).filter_by(order_code=order_code)
+    if db.engine.dialect.name == "postgresql":
+        query = query.with_for_update()
+    order = query.first()
+    if order is None:
+        return jsonify({"error": "Order not found"}), 404
+    if not _has_order_access(order):
+        return jsonify({"error": "Valid receipt token required."}), 403
+
+    try:
+        updated = cancel_customer_order(order)
+    except OrderValidationError as exc:
+        db.session.rollback()
+        body = {"error": exc.message}
+        if exc.field:
+            body["field"] = exc.field
+        return jsonify(body), exc.status_code
+
+    return jsonify({"cancelled": True, "order": updated.to_dict()}), 200
+
+
 @orders_bp.post("/orders/<string:order_code>/khqr/verify")
 def verify_order_khqr(order_code: str):
+    if not _is_allowed_origin():
+        return jsonify({"error": "Origin not allowed"}), 403
+
     expire_stale_khqr_orders()
     order = get_order_by_code(order_code)
     if order is None:
@@ -184,6 +255,9 @@ def verify_order_khqr(order_code: str):
 
 @orders_bp.post("/orders/<string:order_code>/khqr/confirm-demo")
 def confirm_order_khqr_demo(order_code: str):
+    if not _is_allowed_origin():
+        return jsonify({"error": "Origin not allowed"}), 403
+
     if not current_app.config.get("KHQR_ALLOW_DEMO_CONFIRM", False):
         return jsonify({"error": "Demo KHQR confirmation is disabled"}), 403
 

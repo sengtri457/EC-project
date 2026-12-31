@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatKhqrCountdown,
   getInitialKhqrStatusMessage,
+  getRemainingSeconds,
   interpretKhqrVerification,
 } from "../khqrStatus";
 
@@ -148,5 +150,22 @@ describe("interpretKhqrVerification", () => {
       errorMessage: "Unable to verify payment status with Bakong right now.",
       shouldPausePolling: false,
     });
+  });
+});
+
+describe("KHQR countdown helpers", () => {
+  it("computes remaining seconds and handles invalid or past expiry timestamps", () => {
+    const now = Date.parse("2026-12-31T10:00:00Z");
+    expect(getRemainingSeconds("2026-12-31T10:30:00Z", now)).toBe(1800);
+    expect(getRemainingSeconds("2026-12-31T09:59:00Z", now)).toBe(0);
+    expect(getRemainingSeconds(null, now)).toBeNull();
+    expect(getRemainingSeconds("not-a-date", now)).toBeNull();
+  });
+
+  it("formats countdown as zero-padded MM:SS", () => {
+    expect(formatKhqrCountdown(1800)).toBe("30:00");
+    expect(formatKhqrCountdown(65)).toBe("01:05");
+    expect(formatKhqrCountdown(0)).toBe("00:00");
+    expect(formatKhqrCountdown(-10)).toBe("00:00");
   });
 });

@@ -19,6 +19,7 @@ def _product_eager_options():
 
 @products_bp.get("/products")
 def list_products():
+    expire_stale_khqr_orders()
     cat_alias = aliased(Category)
     parent_alias = aliased(Category)
 
@@ -89,6 +90,7 @@ def list_products():
 
 @products_bp.get("/products/<int:product_id>")
 def get_product(product_id: int):
+    expire_stale_khqr_orders()
     product = (
         db.session.query(Product)
         .options(*_product_eager_options())
@@ -102,6 +104,7 @@ def get_product(product_id: int):
 
 @products_bp.get("/capsules")
 def list_capsules():
+    expire_stale_khqr_orders()
     capsules = (
         db.session.query(Capsule)
         .order_by(Capsule.sort_order.asc(), Capsule.id.asc())

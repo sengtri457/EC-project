@@ -79,3 +79,20 @@ export function interpretKhqrVerification(
     shouldPausePolling: false,
   };
 }
+
+export function getRemainingSeconds(
+  expiresAt?: string | null,
+  nowMs: number = Date.now()
+): number | null {
+  if (!expiresAt) return null;
+  const targetMs = Date.parse(expiresAt);
+  if (!Number.isFinite(targetMs)) return null;
+  return Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+}
+
+export function formatKhqrCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
