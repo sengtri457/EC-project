@@ -2,7 +2,7 @@ from flask import Blueprint, jsonify, request
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import aliased, selectinload
 from app.extensions import db
-from app.models import Capsule, Category, Product
+from app.models import Capsule, Category, Product, ProductSize
 from app.services.orders import expire_stale_khqr_orders
 from app.services.pagination import paginate_query
 
@@ -170,20 +170,25 @@ def validate_cart():
         )
         products_by_id = {p.id: p for p in products}
 
-    results = []
-    for entry in raw_items:
+    results: list[dict | None] = [None] * len(raw_items)
+    pending_entries: list[
+        tuple[int, Product, ProductSize | None, int, tuple[int, str | None], str | None]
+    ] = []
+    line_totals: dict[tuple[int, str | None], int] = {}
+    product_totals: dict[int, int] = {}
+
+    # Pass 1: validate entry shape and aggregate requested quantities across lines.
+    for idx, entry in enumerate(raw_items):
         if not isinstance(entry, dict):
-            results.append(
-                {
-                    "productId": None,
-                    "size": None,
-                    "available": False,
-                    "reason": "missing",
-                    "livePrice": None,
-                    "availableStock": 0,
-                    "title": None,
-                }
-            )
+            results[idx] = {
+                "productId": None,
+                "size": None,
+                "available": False,
+                "reason": "missing",
+                "livePrice": None,
+                "availableStock": 0,
+                "title": None,
+            }
             continue
 
         product_id = entry.get("productId")
@@ -193,39 +198,32 @@ def validate_cart():
         )
         quantity = entry.get("quantity")
 
-        if (
-            not isinstance(product_id, int)
-            or isinstance(product_id, bool)
-            or product_id not in products_by_id
-        ):
-            results.append(
-                {
-                    "productId": product_id if isinstance(product_id, int) else None,
-                    "size": requested_size,
-                    "available": False,
-                    "reason": "missing",
-                    "livePrice": None,
-                    "availableStock": 0,
-                    "title": None,
-                }
-            )
+        valid_pid = isinstance(product_id, int) and not isinstance(product_id, bool)
+        if not valid_pid or product_id not in products_by_id:
+            results[idx] = {
+                "productId": product_id if valid_pid else None,
+                "size": requested_size,
+                "available": False,
+                "reason": "missing",
+                "livePrice": None,
+                "availableStock": 0,
+                "title": None,
+            }
             continue
 
         product = products_by_id[product_id]
         live_price = float(product.price)
 
         if product.status != "active":
-            results.append(
-                {
-                    "productId": product.id,
-                    "size": requested_size,
-                    "available": False,
-                    "reason": "inactive",
-                    "livePrice": live_price,
-                    "availableStock": 0,
-                    "title": product.title,
-                }
-            )
+            results[idx] = {
+                "productId": product.id,
+                "size": requested_size,
+                "available": False,
+                "reason": "inactive",
+                "livePrice": live_price,
+                "availableStock": 0,
+                "title": product.title,
+            }
             continue
 
         if (
@@ -233,33 +231,29 @@ def validate_cart():
             or isinstance(quantity, bool)
             or quantity <= 0
         ):
-            results.append(
-                {
-                    "productId": product.id,
-                    "size": requested_size,
-                    "available": False,
-                    "reason": "invalid_quantity",
-                    "livePrice": live_price,
-                    "availableStock": product.stock,
-                    "title": product.title,
-                }
-            )
+            results[idx] = {
+                "productId": product.id,
+                "size": requested_size,
+                "available": False,
+                "reason": "invalid_quantity",
+                "livePrice": live_price,
+                "availableStock": product.stock,
+                "title": product.title,
+            }
             continue
 
         size_rows = product.size_rows or []
         if size_rows:
             if not requested_size:
-                results.append(
-                    {
-                        "productId": product.id,
-                        "size": None,
-                        "available": False,
-                        "reason": "invalid_size",
-                        "livePrice": live_price,
-                        "availableStock": product.stock,
-                        "title": product.title,
-                    }
-                )
+                results[idx] = {
+                    "productId": product.id,
+                    "size": None,
+                    "available": False,
+                    "reason": "invalid_size",
+                    "livePrice": live_price,
+                    "availableStock": product.stock,
+                    "title": product.title,
+                }
                 continue
 
             matched = next(
@@ -267,73 +261,57 @@ def validate_cart():
                 None,
             )
             if matched is None:
-                results.append(
-                    {
-                        "productId": product.id,
-                        "size": requested_size,
-                        "available": False,
-                        "reason": "invalid_size",
-                        "livePrice": live_price,
-                        "availableStock": 0,
-                        "title": product.title,
-                    }
-                )
-                continue
-
-            available_stock = min(matched.stock, product.stock)
-            if available_stock < quantity:
-                results.append(
-                    {
-                        "productId": product.id,
-                        "size": matched.size_label,
-                        "available": False,
-                        "reason": "insufficient_stock",
-                        "livePrice": live_price,
-                        "availableStock": available_stock,
-                        "title": product.title,
-                    }
-                )
-                continue
-
-            results.append(
-                {
-                    "productId": product.id,
-                    "size": matched.size_label,
-                    "available": True,
-                    "reason": None,
-                    "livePrice": live_price,
-                    "availableStock": available_stock,
-                    "title": product.title,
-                }
-            )
-            continue
-
-        available_stock = product.stock
-        if available_stock < quantity:
-            results.append(
-                {
+                results[idx] = {
                     "productId": product.id,
                     "size": requested_size,
                     "available": False,
-                    "reason": "insufficient_stock",
+                    "reason": "invalid_size",
                     "livePrice": live_price,
-                    "availableStock": available_stock,
+                    "availableStock": 0,
                     "title": product.title,
                 }
-            )
-            continue
+                continue
 
-        results.append(
-            {
-                "productId": product.id,
-                "size": requested_size,
-                "available": True,
-                "reason": None,
-                "livePrice": live_price,
-                "availableStock": available_stock,
-                "title": product.title,
-            }
+            line_key = (product.id, matched.size_label.lower())
+            response_size = matched.size_label
+        else:
+            matched = None
+            line_key = (product.id, None)
+            response_size = requested_size
+
+        line_totals[line_key] = line_totals.get(line_key, 0) + quantity
+        product_totals[product.id] = product_totals.get(product.id, 0) + quantity
+        pending_entries.append(
+            (idx, product, matched, quantity, line_key, response_size)
         )
+
+    # Pass 2: evaluate per-line and cross-size product stock to match create_order.
+    for idx, product, matched, _quantity, line_key, response_size in pending_entries:
+        live_price = float(product.price)
+        total_for_line = line_totals[line_key]
+        total_for_product = product_totals[product.id]
+        other_lines_same_product = total_for_product - total_for_line
+        remaining_product_stock = max(0, product.stock - other_lines_same_product)
+
+        if matched is not None:
+            available_stock = min(matched.stock, remaining_product_stock)
+            is_available = (
+                matched.stock >= total_for_line
+                and product.stock >= total_for_product
+            )
+        else:
+            available_stock = product.stock
+            is_available = product.stock >= total_for_line
+
+        results[idx] = {
+            "productId": product.id,
+            "size": response_size,
+            "available": is_available,
+            "reason": None if is_available else "insufficient_stock",
+            "livePrice": live_price,
+            "availableStock": available_stock,
+            "title": product.title,
+        }
 
     return (
         jsonify({"items": results, "hasIssues": any(not r["available"] for r in results)}),
