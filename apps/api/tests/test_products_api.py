@@ -163,6 +163,7 @@ def test_validate_cart_returns_live_prices_and_stock_issues(app, client, monkeyp
     product.status = "inactive"
     db.session.commit()
     p3_price = float(db.session.get(Product, 3).price)
+    p4_price = float(db.session.get(Product, 4).price)
 
     bad = client.post("/api/cart/validate", json={"items": "not-a-list"})
     assert bad.status_code == 400
@@ -175,7 +176,7 @@ def test_validate_cart_returns_live_prices_and_stock_issues(app, client, monkeyp
                 {"productId": 3, "quantity": 999, "size": "M"},
                 {"productId": 3, "quantity": 1, "size": "XXXL"},
                 {"productId": 999999, "quantity": 1},
-                {"productId": 3, "quantity": 1, "size": "M"},
+                {"productId": 4, "quantity": 1, "size": "M"},
             ]
         },
     )
@@ -202,11 +203,111 @@ def test_validate_cart_returns_live_prices_and_stock_issues(app, client, monkeyp
     assert results[3]["available"] is False
     assert results[3]["reason"] == "missing"
 
-    assert results[4]["productId"] == 3
+    assert results[4]["productId"] == 4
     assert results[4]["available"] is True
     assert results[4]["reason"] is None
     assert results[4]["availableStock"] > 0
-    assert results[4]["livePrice"] == p3_price
+    assert results[4]["livePrice"] == p4_price
+
+
+def test_validate_cart_aggregates_cross_size_stock_against_product_stock(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    product = db.session.get(Product, 3)
+    product.stock = 5
+    for row in product.size_rows:
+        if row.size_label in ("S", "M"):
+            row.stock = 4
+    db.session.commit()
+
+    over = client.post(
+        "/api/cart/validate",
+        json={
+            "items": [
+                {"productId": 3, "quantity": 3, "size": "S"},
+                {"productId": 3, "quantity": 3, "size": "M"},
+            ]
+        },
+    )
+    assert over.status_code == 200
+    over_body = over.get_json()
+    assert over_body["hasIssues"] is True
+    for item in over_body["items"]:
+        assert item["available"] is False
+        assert item["reason"] == "insufficient_stock"
+        assert item["availableStock"] == 2
+
+    exact = client.post(
+        "/api/cart/validate",
+        json={
+            "items": [
+                {"productId": 3, "quantity": 2, "size": "S"},
+                {"productId": 3, "quantity": 3, "size": "M"},
+            ]
+        },
+    )
+    assert exact.status_code == 200
+    exact_body = exact.get_json()
+    assert exact_body["hasIssues"] is False
+    assert exact_body["items"][0]["available"] is True
+    assert exact_body["items"][0]["availableStock"] == 2
+    assert exact_body["items"][1]["available"] is True
+    assert exact_body["items"][1]["availableStock"] == 3
+
+
+def test_validate_cart_aggregates_duplicate_lines_case_insensitively(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    product = db.session.get(Product, 3)
+    product.stock = 10
+    for row in product.size_rows:
+        if row.size_label == "M":
+            row.stock = 3
+    one_size = _create_product(
+        title="One Size Studio Scarf",
+        slug="one-size-studio-scarf",
+        price=Decimal("45.00"),
+        stock=3,
+        status="active",
+    )
+    db.session.commit()
+
+    sized_resp = client.post(
+        "/api/cart/validate",
+        json={
+            "items": [
+                {"productId": 3, "quantity": 2, "size": "m"},
+                {"productId": 3, "quantity": 2, "size": "M"},
+            ]
+        },
+    )
+    assert sized_resp.status_code == 200
+    sized_body = sized_resp.get_json()
+    assert sized_body["hasIssues"] is True
+    for item in sized_body["items"]:
+        assert item["available"] is False
+        assert item["reason"] == "insufficient_stock"
+        assert item["size"] == "M"
+        assert item["availableStock"] == 3
+
+    one_size_resp = client.post(
+        "/api/cart/validate",
+        json={
+            "items": [
+                {"productId": one_size.id, "quantity": 2},
+                {"productId": one_size.id, "quantity": 2},
+            ]
+        },
+    )
+    assert one_size_resp.status_code == 200
+    one_size_body = one_size_resp.get_json()
+    assert one_size_body["hasIssues"] is True
+    for item in one_size_body["items"]:
+        assert item["available"] is False
+        assert item["reason"] == "insufficient_stock"
+        assert item["availableStock"] == 3
 
 
 def test_list_products_supports_optional_pagination(app, client, monkeypatch):

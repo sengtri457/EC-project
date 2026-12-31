@@ -6,13 +6,20 @@ import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { getCartLineKey } from "@/lib/cartKey";
 import { useAuth, SAMPLE_CHECKOUT_ADDRESSES } from "@/context/AuthContext";
-import type { ShippingMethod } from "@/types";
+import type { CartValidationItem, ShippingMethod } from "@/types";
+import {
+  buildValidationMap,
+  detectPriceChanges,
+  formatCartValidationIssue,
+  getCartValidationSignature,
+  type PriceChangeRecord,
+} from "@/lib/cartValidation";
 import {
   validateCustomer,
   type ValidationErrors,
   type CheckoutFormState,
 } from "@/lib/validation";
-import { ApiError, createOrder } from "@/lib/api";
+import { ApiError, createOrder, validateCart } from "@/lib/api";
 import {
   CAMBODIA_PROVINCES,
   PHNOM_PENH_KHANS,
@@ -37,9 +44,124 @@ export default function CheckoutPage() {
     selectedItemCount: itemCount,
     selectedSubtotal: subtotal,
     removeSelectedItems,
+    syncValidation,
+    updateQty,
+    removeItem,
   } = useCart();
   const { user, isLoaded: isAuthLoaded } = useAuth();
   const prefilledRef = useRef(false);
+
+  const [validationAttempt, setValidationAttempt] = useState(0);
+  const [validationState, setValidationState] = useState<{
+    signature: string;
+    attempt: number;
+    map: Record<string, CartValidationItem>;
+    error: string | null;
+  }>({
+    signature: "",
+    attempt: 0,
+    map: {},
+    error: null,
+  });
+  const [priceChanges, setPriceChanges] = useState<
+    Record<string, PriceChangeRecord>
+  >({});
+
+  const latestItemsRef = useRef(items);
+  useEffect(() => {
+    latestItemsRef.current = items;
+  }, [items]);
+
+  const selectedSignature = getCartValidationSignature(items);
+
+  useEffect(() => {
+    if (!isLoaded || isSubmitted || !selectedSignature) {
+      return;
+    }
+
+    let cancelled = false;
+    const snapshot = latestItemsRef.current;
+    const payload = snapshot.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+      size: item.size,
+    }));
+
+    validateCart(payload)
+      .then((res) => {
+        if (cancelled) return;
+        const nextMap = buildValidationMap(res.items);
+        setPriceChanges((prev) => detectPriceChanges(snapshot, nextMap, prev));
+        syncValidation(res.items);
+        setValidationState({
+          signature: selectedSignature,
+          attempt: validationAttempt,
+          map: nextMap,
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setValidationState({
+          signature: selectedSignature,
+          attempt: validationAttempt,
+          map: {},
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not verify live stock and prices. Please try again.",
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isLoaded,
+    isSubmitted,
+    selectedSignature,
+    validationAttempt,
+    syncValidation,
+  ]);
+
+  const isValidationCurrent =
+    validationState.signature === selectedSignature &&
+    validationState.attempt === validationAttempt;
+  const isValidating =
+    isLoaded && !isSubmitted && items.length > 0 && !isValidationCurrent;
+  const validationMap = isValidationCurrent ? validationState.map : {};
+  const validationError = isValidationCurrent ? validationState.error : null;
+
+  const inventoryIssues = items
+    .map((item) => {
+      const validation = validationMap[getCartLineKey(item.productId, item.size)];
+      if (!validation || validation.available) return null;
+      return {
+        item,
+        validation,
+        message: formatCartValidationIssue(item, validation),
+      };
+    })
+    .filter(
+      (
+        entry
+      ): entry is {
+        item: (typeof items)[number];
+        validation: CartValidationItem;
+        message: string;
+      } => entry !== null
+    );
+  const hasInventoryIssues = inventoryIssues.length > 0;
+
+  const priceNotices = items
+    .map((item) => {
+      const key = getCartLineKey(item.productId, item.size);
+      const change = priceChanges[key];
+      if (!change) return null;
+      const label = item.size ? `${item.title} (Size ${item.size})` : item.title;
+      return `${label}: live price updated from $${change.previousPrice.toFixed(2)} to $${change.livePrice.toFixed(2)}.`;
+    })
+    .filter((notice): notice is string => notice !== null);
 
   const [formData, setFormData] = useState<CheckoutFormState>({
     name: "",
@@ -195,6 +317,22 @@ export default function CheckoutPage() {
     e.preventDefault();
     setSubmitError(null);
 
+    if (validationError) {
+      setSubmitError(
+        "Unable to verify live stock right now. Please retry verification before placing your order."
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    if (hasInventoryIssues) {
+      setSubmitError(
+        "Please resolve the inventory issues highlighted above before placing your order."
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
     const allTouched: Record<string, boolean> = {
       name: true,
       email: true,
@@ -235,6 +373,74 @@ export default function CheckoutPage() {
 
     setIsSubmitting(true);
     try {
+      const itemsPayload = items.map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+        size: item.size,
+      }));
+
+      let freshValidation;
+      try {
+        freshValidation = await validateCart(itemsPayload);
+      } catch (err) {
+        const message =
+          err instanceof ApiError
+            ? err.message
+            : "Could not verify live stock and prices before submitting. Please try again.";
+        setValidationState({
+          signature: selectedSignature,
+          attempt: validationAttempt,
+          map: {},
+          error: message,
+        });
+        setSubmitError(message);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      const freshMap = buildValidationMap(freshValidation.items);
+      const freshPriceChanges = detectPriceChanges(items, freshMap, priceChanges);
+      const priceJustChanged = items.some((item) => {
+        const entry = freshMap[getCartLineKey(item.productId, item.size)];
+        return (
+          entry?.livePrice !== null &&
+          entry?.livePrice !== undefined &&
+          Math.abs(entry.livePrice - item.price) > 0.009
+        );
+      });
+
+      syncValidation(freshValidation.items);
+      setPriceChanges(freshPriceChanges);
+      setValidationState({
+        signature: selectedSignature,
+        attempt: validationAttempt,
+        map: freshMap,
+        error: null,
+      });
+
+      const hasFreshIssue =
+        freshValidation.hasIssues ||
+        items.some((item) => {
+          const entry = freshMap[getCartLineKey(item.productId, item.size)];
+          return !entry || !entry.available;
+        });
+
+      if (hasFreshIssue) {
+        setSubmitError(
+          "Some items in your bag are no longer available in the requested quantity. Review the inventory notice above before placing your order."
+        );
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      if (priceJustChanged) {
+        setSubmitError(
+          "Item prices were updated to live store pricing. Review the updated total and submit again to confirm your order."
+        );
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
       const response = await createOrder({
         customer: {
           name: formData.name.trim(),
@@ -251,11 +457,7 @@ export default function CheckoutPage() {
           paymentMethod: formData.paymentMethod || "khqr",
           orderNotes: formData.orderNotes?.trim() || undefined,
         },
-        items: items.map((item) => ({
-          productId: item.productId,
-          quantity: item.quantity,
-          size: item.size,
-        })),
+        items: itemsPayload,
         currency: "USD",
       });
 
@@ -278,12 +480,42 @@ export default function CheckoutPage() {
 
   if (!isLoaded || (items.length === 0 && !isSubmitted)) {
     return (
-      <div className="mx-auto flex min-h-[50vh] max-w-7xl items-center justify-center px-4 py-16">
-        <div className="flex flex-col items-center gap-3 text-ink-soft">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-ink border-t-transparent" />
-          <p className="text-xs font-mono uppercase tracking-wider">
-            Loading checkout...
-          </p>
+      <div
+        className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8"
+        role="status"
+        aria-label="Loading checkout"
+      >
+        <div className="mx-auto h-10 w-72 max-w-full animate-pulse border border-border bg-surface" />
+        <div className="border-b-2 border-border pb-4 space-y-2">
+          <div className="h-3 w-24 animate-pulse bg-surface" />
+          <div className="h-8 w-72 max-w-full animate-pulse bg-surface" />
+        </div>
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="space-y-6 lg:col-span-7">
+            {Array.from({ length: 3 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="border border-border bg-paper p-5 space-y-4"
+              >
+                <div className="h-4 w-48 animate-pulse bg-surface" />
+                <div className="h-10 w-full animate-pulse bg-surface" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="h-10 w-full animate-pulse bg-surface" />
+                  <div className="h-10 w-full animate-pulse bg-surface" />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="lg:col-span-5">
+            <div className="border border-border bg-paper p-6 space-y-4">
+              <div className="h-5 w-36 animate-pulse bg-surface" />
+              <div className="h-14 w-full animate-pulse bg-surface" />
+              <div className="h-14 w-full animate-pulse bg-surface" />
+              <div className="h-4 w-full animate-pulse bg-surface" />
+              <div className="h-4 w-3/4 animate-pulse bg-surface" />
+              <div className="h-10 w-full animate-pulse bg-surface" />
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -307,6 +539,118 @@ export default function CheckoutPage() {
           <span>Cambodia Direct Delivery (Doorstep &amp; Express)</span>
         </div>
       </div>
+
+      {validationError && (
+        <div
+          role="alert"
+          className="mb-6 border border-ctrl-red/40 bg-ctrl-red/10 p-4 text-xs font-mono text-ink flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+        >
+          <div className="space-y-1">
+            <p className="font-bold uppercase tracking-wider text-ctrl-red">
+              Unable to Verify Live Stock and Prices
+            </p>
+            <p className="text-ink">{validationError}</p>
+            <p className="text-[11px] text-ink-soft">
+              Order placement is paused until live inventory verification succeeds.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setValidationAttempt((n) => n + 1)}
+              className="min-h-[44px] border border-ctrl-red bg-paper px-4 py-2 text-xs font-mono font-semibold text-ctrl-red hover:bg-ctrl-red hover:text-paper transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+            >
+              Retry Verification
+            </button>
+            <Link
+              href="/cart"
+              className="inline-flex min-h-[44px] items-center border border-ink bg-paper px-4 py-2 text-xs font-mono text-ink hover:bg-canvas transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+            >
+              Return to Shopping Bag
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {hasInventoryIssues && (
+        <div
+          role="alert"
+          className="mb-6 border border-ctrl-red/40 bg-ctrl-red/10 p-4 text-xs font-mono text-ink space-y-3"
+        >
+          <div className="space-y-1">
+            <p className="font-bold uppercase tracking-wider text-ctrl-red">
+              Inventory Update Required
+            </p>
+            <p className="text-[11px] text-ink-soft">
+              Adjust quantities or remove unavailable items before placing your order.
+            </p>
+          </div>
+          <ul className="space-y-2">
+            {inventoryIssues.map(({ item, validation, message }) => {
+              const key = getCartLineKey(item.productId, item.size);
+              return (
+                <li
+                  key={key}
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border border-ctrl-red/30 bg-paper px-3 py-2"
+                >
+                  <span className="text-ink">{message}</span>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {validation.reason === "insufficient_stock" &&
+                      validation.availableStock > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateQty(
+                              item.productId,
+                              validation.availableStock,
+                              validation.availableStock,
+                              item.size
+                            )
+                          }
+                          className="min-h-[36px] border border-ctrl-red px-2.5 py-1 text-[11px] font-mono text-ctrl-red hover:bg-ctrl-red hover:text-paper transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+                        >
+                          Update to {validation.availableStock}
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => removeItem(item.productId, item.size)}
+                      className="min-h-[36px] border border-border-strong px-2.5 py-1 text-[11px] font-mono text-ink hover:border-ctrl-red hover:text-ctrl-red transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <Link
+            href="/cart"
+            className="inline-flex min-h-[44px] items-center border border-ink bg-paper px-4 py-2 text-xs font-mono font-semibold text-ink hover:bg-canvas transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+          >
+            Return to Shopping Bag to Adjust
+          </Link>
+        </div>
+      )}
+
+      {priceNotices.length > 0 && (
+        <div
+          role="status"
+          className="mb-6 border border-border-strong bg-canvas px-4 py-3 text-xs font-mono text-ink space-y-1"
+        >
+          <p className="font-bold uppercase tracking-wider text-ink">
+            Live Prices Updated
+          </p>
+          <ul className="list-disc pl-5 space-y-0.5 text-ink-soft">
+            {priceNotices.map((notice) => (
+              <li key={notice}>{notice}</li>
+            ))}
+          </ul>
+          <p className="text-[11px] text-ink-soft">
+            Displayed totals now match live store pricing.
+          </p>
+        </div>
+      )}
 
       {submitError && (
         <div
@@ -937,14 +1281,26 @@ export default function CheckoutPage() {
 
               <button
                 type="submit"
-                disabled={isPending || isSubmitting}
-                className="type-label w-full sm:w-auto bg-ink px-8 py-3.5 text-xs uppercase tracking-widest text-paper hover:bg-ink-soft transition-all shadow-sm cursor-pointer font-semibold disabled:opacity-50"
+                disabled={
+                  isPending ||
+                  isSubmitting ||
+                  isValidating ||
+                  Boolean(validationError) ||
+                  hasInventoryIssues
+                }
+                className="type-label min-h-[44px] w-full sm:w-auto bg-ink px-8 py-3.5 text-xs uppercase tracking-widest text-paper hover:bg-ink-soft transition-all shadow-sm cursor-pointer font-semibold disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
               >
-                {isPending || isSubmitting
-                  ? "Creating Order..."
-                  : formData.paymentMethod === "khqr"
-                    ? `Generate KHQR - $${totals.total.toFixed(2)} USD`
-                    : `Confirm Order - $${totals.total.toFixed(2)} USD`}
+                {isValidating
+                  ? "Checking Live Stock..."
+                  : hasInventoryIssues
+                    ? "Resolve Inventory Issues"
+                    : validationError
+                      ? "Retry Stock Check to Order"
+                      : isPending || isSubmitting
+                        ? "Creating Order..."
+                        : formData.paymentMethod === "khqr"
+                          ? `Generate KHQR - $${totals.total.toFixed(2)} USD`
+                          : `Confirm Order - $${totals.total.toFixed(2)} USD`}
               </button>
             </div>
           </form>
@@ -957,29 +1313,56 @@ export default function CheckoutPage() {
                 Order Summary
               </h3>
               <span className="font-mono text-xs text-ink-soft">
-                {itemCount} items
+                {isValidating ? "Checking live stock..." : `${itemCount} items`}
               </span>
             </div>
 
             <div className="divide-y divide-border/60 max-h-64 overflow-y-auto pr-1">
-              {items.map((item) => (
-                <div
-                  key={getCartLineKey(item.productId, item.size)}
-                  className="py-2.5 flex justify-between items-center text-xs"
-                >
-                  <div>
-                    <h4 className="font-medium text-ink line-clamp-1">
-                      {item.title}
-                    </h4>
-                    <span className="text-[11px] font-mono text-ink-soft">
-                      {item.size ? `Size: ${item.size} · ` : ""}Qty: {item.quantity} × ${item.price.toFixed(2)}
+              {items.map((item) => {
+                const lineKey = getCartLineKey(item.productId, item.size);
+                const validation = validationMap[lineKey];
+                const change = priceChanges[lineKey];
+                const badgeLabel =
+                  validation && !validation.available
+                    ? validation.reason === "insufficient_stock"
+                      ? validation.availableStock <= 0
+                        ? "Out of stock"
+                        : `Only ${validation.availableStock} left`
+                      : validation.reason === "invalid_size"
+                        ? "Size unavailable"
+                        : "Unavailable"
+                    : null;
+
+                return (
+                  <div
+                    key={lineKey}
+                    className="py-2.5 flex justify-between items-center text-xs gap-3"
+                  >
+                    <div className="min-w-0">
+                      <h4 className="font-medium text-ink line-clamp-1">
+                        {item.title}
+                      </h4>
+                      <span className="text-[11px] font-mono text-ink-soft">
+                        {item.size ? `Size: ${item.size} · ` : ""}Qty: {item.quantity} ×{" "}
+                        {change && (
+                          <span className="line-through text-ink-soft/70 mr-1">
+                            ${change.previousPrice.toFixed(2)}
+                          </span>
+                        )}
+                        ${item.price.toFixed(2)}
+                      </span>
+                      {badgeLabel && (
+                        <span className="mt-1 inline-block border border-ctrl-red/40 bg-ctrl-red/10 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-ctrl-red">
+                          {badgeLabel}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono font-semibold text-ink shrink-0">
+                      ${(item.price * item.quantity).toFixed(2)}
                     </span>
                   </div>
-                  <span className="font-mono font-semibold text-ink">
-                    ${(item.price * item.quantity).toFixed(2)}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="space-y-2 border-t border-border pt-4 font-mono text-xs">

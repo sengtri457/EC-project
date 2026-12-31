@@ -12,6 +12,7 @@ interface OrderSummaryProps {
   itemCount: number;
   showCheckoutButton?: boolean;
   disabledCheckout?: boolean;
+  disabledReason?: string;
 }
 
 export default function OrderSummary({
@@ -20,6 +21,7 @@ export default function OrderSummary({
   itemCount,
   showCheckoutButton = false,
   disabledCheckout = false,
+  disabledReason,
 }: OrderSummaryProps) {
   const progressPercent =
     subtotal > 0
@@ -32,6 +34,10 @@ export default function OrderSummary({
       : { subtotal: 0, shippingCost: 0, tax: 0, total: 0, totalKhr: 0 };
 
   const isDisabled = disabledCheckout || itemCount === 0;
+  const disabledLabel =
+    itemCount === 0
+      ? "Select Items to Checkout"
+      : disabledReason || "Resolve Inventory Issues";
 
   return (
     <div className="border border-border bg-paper p-6 shadow-sm">
@@ -113,9 +119,9 @@ export default function OrderSummary({
             <button
               type="button"
               disabled
-              className="type-label flex h-13 w-full items-center justify-center bg-border py-3.5 text-center text-xs uppercase tracking-widest text-ink-soft/70 cursor-not-allowed select-none font-semibold"
+              className="type-label flex min-h-[44px] h-13 w-full items-center justify-center bg-border py-3.5 text-center text-xs uppercase tracking-widest text-ink-soft/70 cursor-not-allowed select-none font-semibold"
             >
-              <span>Select Items to Checkout</span>
+              <span>{disabledLabel}</span>
             </button>
           ) : (
             <Link

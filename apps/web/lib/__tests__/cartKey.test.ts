@@ -12,4 +12,9 @@ describe("getCartLineKey", () => {
     expect(getCartLineKey(12, "")).toBe("12::ONE_SIZE");
     expect(getCartLineKey(12, "   ")).toBe("12::ONE_SIZE");
   });
+
+  it("normalizes size casing consistently", () => {
+    expect(getCartLineKey(1, "m")).toBe(getCartLineKey(1, "M"));
+    expect(getCartLineKey(1, "  xl ")).toBe("1::XL");
+  });
 });

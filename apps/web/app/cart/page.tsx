@@ -1,14 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { getCartLineKey } from "@/lib/cartKey";
+import {
+  buildValidationMap,
+  detectPriceChanges,
+  formatCartValidationIssue,
+  getCartValidationSignature,
+  type PriceChangeRecord,
+} from "@/lib/cartValidation";
 import { validateCart } from "@/lib/api";
 import type { CartValidationItem } from "@/types";
 import CartItemRow from "@/components/CartItemRow";
 import OrderSummary from "@/components/OrderSummary";
 import OrderStepper from "@/components/OrderStepper";
+
+type ValidationState = {
+  signature: string;
+  attempt: number;
+  map: Record<string, CartValidationItem>;
+  error: string | null;
+};
 
 export default function CartPage() {
   const {
@@ -16,6 +30,7 @@ export default function CartPage() {
     isLoaded,
     itemCount,
     clearCart,
+    syncValidation,
     selectedItemCount,
     selectedSubtotal,
     selectedTax,
@@ -24,21 +39,33 @@ export default function CartPage() {
     toggleSelectAll,
   } = useCart();
 
-  const [validationMap, setValidationMap] = useState<
-    Record<string, CartValidationItem>
+  const [validationAttempt, setValidationAttempt] = useState(0);
+  const [validationState, setValidationState] = useState<ValidationState>({
+    signature: "",
+    attempt: 0,
+    map: {},
+    error: null,
+  });
+  const [priceChanges, setPriceChanges] = useState<
+    Record<string, PriceChangeRecord>
   >({});
+  const [confirmingClear, setConfirmingClear] = useState(false);
 
-  const cartSignature = items
-    .map((item) => `${item.productId}:${item.size ?? ""}:${item.quantity}`)
-    .join("|");
+  const latestItemsRef = useRef(items);
+  useEffect(() => {
+    latestItemsRef.current = items;
+  }, [items]);
+
+  const cartSignature = getCartValidationSignature(items);
 
   useEffect(() => {
-    if (!isLoaded || items.length === 0) {
+    if (!isLoaded || !cartSignature) {
       return;
     }
 
     let cancelled = false;
-    const payload = items.map((item) => ({
+    const snapshot = latestItemsRef.current;
+    const payload = snapshot.map((item) => ({
       productId: item.productId,
       quantity: item.quantity,
       size: item.size,
@@ -47,26 +74,51 @@ export default function CartPage() {
     validateCart(payload)
       .then((res) => {
         if (cancelled) return;
-        const nextMap: Record<string, CartValidationItem> = {};
-        for (const entry of res.items) {
-          if (entry.productId !== null) {
-            nextMap[getCartLineKey(entry.productId, entry.size ?? undefined)] =
-              entry;
-          }
-        }
-        setValidationMap(nextMap);
+        const nextMap = buildValidationMap(res.items);
+        setPriceChanges((prev) => detectPriceChanges(snapshot, nextMap, prev));
+        syncValidation(res.items);
+        setValidationState({
+          signature: cartSignature,
+          attempt: validationAttempt,
+          map: nextMap,
+          error: null,
+        });
       })
-      .catch(() => {
-        if (!cancelled) {
-          setValidationMap({});
-        }
+      .catch((err) => {
+        if (cancelled) return;
+        setValidationState({
+          signature: cartSignature,
+          attempt: validationAttempt,
+          map: {},
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not verify live stock and prices. Please try again.",
+        });
       });
 
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoaded, cartSignature]);
+  }, [isLoaded, cartSignature, validationAttempt, syncValidation]);
+
+  useEffect(() => {
+    if (!confirmingClear) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setConfirmingClear(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [confirmingClear]);
+
+  const isValidationCurrent =
+    validationState.signature === cartSignature &&
+    validationState.attempt === validationAttempt;
+  const isValidating = isLoaded && items.length > 0 && !isValidationCurrent;
+  const validationMap = isValidationCurrent ? validationState.map : {};
+  const validationError = isValidationCurrent ? validationState.error : null;
 
   const unavailableIssues: string[] = [];
   const priceNotices: string[] = [];
@@ -75,42 +127,71 @@ export default function CartPage() {
   for (const item of items) {
     const key = getCartLineKey(item.productId, item.size);
     const result = validationMap[key];
-    if (!result) continue;
-
     const label = item.size ? `${item.title} (Size ${item.size})` : item.title;
-    if (!result.available) {
+
+    if (result && !result.available) {
       if (item.selected !== false) {
         hasSelectedUnavailable = true;
       }
-      if (result.reason === "insufficient_stock") {
-        unavailableIssues.push(
-          `${label}: only ${result.availableStock} left in stock (you selected ${item.quantity}).`
-        );
-      } else if (result.reason === "invalid_size") {
-        unavailableIssues.push(
-          `${label}: selected size is no longer available. Please remove and re-select a size.`
-        );
-      } else {
-        unavailableIssues.push(
-          `${label}: no longer available for purchase. Please remove it from your bag.`
-        );
-      }
-    } else if (
-      result.livePrice !== null &&
-      Math.abs(result.livePrice - item.price) > 0.009
-    ) {
+      unavailableIssues.push(formatCartValidationIssue(item, result));
+    }
+
+    const change = priceChanges[key];
+    if (change) {
       priceNotices.push(
-        `${label}: live price is now $${result.livePrice.toFixed(2)} (bag showed $${item.price.toFixed(2)}). Checkout will use the live price.`
+        `${label}: live price is now $${change.livePrice.toFixed(2)} (bag showed $${change.previousPrice.toFixed(2)}). Totals reflect the live price.`
       );
     }
   }
 
   if (!isLoaded) {
     return (
-      <div className="mx-auto flex min-h-[50vh] max-w-7xl items-center justify-center px-4 py-16">
-        <div className="flex flex-col items-center gap-3 text-ink-soft">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-ink border-t-transparent" />
-          <p className="text-xs font-mono uppercase tracking-wider">Loading shopping bag...</p>
+      <div
+        className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 space-y-8"
+        role="status"
+        aria-label="Loading shopping bag"
+      >
+        <div className="mx-auto h-10 w-72 max-w-full animate-pulse border border-border bg-surface" />
+        <div className="border-b-2 border-border pb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <div className="h-3 w-24 animate-pulse bg-surface" />
+            <div className="h-9 w-64 max-w-full animate-pulse bg-surface" />
+          </div>
+          <div className="h-6 w-48 animate-pulse bg-surface" />
+        </div>
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-8">
+            {Array.from({ length: 3 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border border-border bg-paper p-5"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="h-5 w-5 animate-pulse bg-surface" />
+                  <div className="h-20 w-20 animate-pulse border border-border bg-surface" />
+                  <div className="space-y-2">
+                    <div className="h-4 w-44 animate-pulse bg-surface" />
+                    <div className="h-3 w-28 animate-pulse bg-surface" />
+                    <div className="h-3 w-32 animate-pulse bg-surface" />
+                  </div>
+                </div>
+                <div className="flex items-center gap-5">
+                  <div className="h-11 w-32 animate-pulse border border-border bg-surface" />
+                  <div className="h-8 w-16 animate-pulse bg-surface" />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="lg:col-span-4">
+            <div className="border border-border bg-paper p-6 space-y-4">
+              <div className="h-5 w-36 animate-pulse bg-surface" />
+              <div className="h-14 w-full animate-pulse border border-border bg-surface" />
+              <div className="h-4 w-full animate-pulse bg-surface" />
+              <div className="h-4 w-full animate-pulse bg-surface" />
+              <div className="h-4 w-3/4 animate-pulse bg-surface" />
+              <div className="h-12 w-full animate-pulse bg-surface" />
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -132,7 +213,7 @@ export default function CartPage() {
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/catalog"
-              className="type-label inline-flex items-center gap-2 bg-ink px-7 py-3.5 text-xs text-paper uppercase tracking-widest transition-all hover:bg-ink-soft shadow-sm"
+              className="type-label inline-flex min-h-[44px] items-center gap-2 bg-ink px-7 py-3.5 text-xs text-paper uppercase tracking-widest transition-all hover:bg-ink-soft shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
             >
               <span>Explore The Catalog</span>
               <span aria-hidden="true">&rarr;</span>
@@ -143,12 +224,18 @@ export default function CartPage() {
     );
   }
 
+  const disabledReason = hasSelectedUnavailable
+    ? "Resolve Inventory Issues"
+    : validationError
+      ? "Retry Stock Check to Checkout"
+      : isValidating
+        ? "Checking Live Stock..."
+        : undefined;
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      {/* Progress Stepper */}
       <OrderStepper currentStep={1} />
 
-      {/* Title Bar */}
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-baseline sm:justify-between border-b-2 border-ink pb-5">
         <div>
           <span className="type-label text-xs uppercase tracking-widest text-ink-soft block">
@@ -159,14 +246,13 @@ export default function CartPage() {
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs font-mono">
-          {/* Select All Toggle */}
-          <label className="flex items-center gap-2 cursor-pointer select-none py-1 text-ink hover:text-ctrl-red transition-colors">
+        <div className="flex flex-wrap items-center gap-4 sm:gap-5 text-xs font-mono">
+          <label className="flex min-h-[44px] items-center gap-2 cursor-pointer select-none text-ink hover:text-ctrl-red transition-colors">
             <input
               type="checkbox"
               checked={isAllSelected}
               onChange={(e) => toggleSelectAll(e.target.checked)}
-              className="h-4 w-4 rounded-none accent-ink cursor-pointer"
+              className="h-4 w-4 rounded-none accent-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
             />
             <span className="font-semibold">
               Select All ({selectedItemCount}/{itemCount} pieces)
@@ -175,65 +261,122 @@ export default function CartPage() {
 
           <span className="hidden sm:inline text-border">|</span>
 
-          <button
-            onClick={clearCart}
-            className="font-medium text-ink-soft hover:text-ctrl-red transition-colors underline underline-offset-2 cursor-pointer"
-          >
-            Clear all
-          </button>
+          {!confirmingClear ? (
+            <button
+              type="button"
+              onClick={() => setConfirmingClear(true)}
+              className="inline-flex min-h-[44px] items-center font-medium text-ink-soft hover:text-ctrl-red transition-colors underline underline-offset-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+            >
+              Clear all
+            </button>
+          ) : (
+            <div
+              role="group"
+              aria-label="Confirm clearing shopping bag"
+              className="flex flex-wrap items-center gap-2"
+            >
+              <span className="text-ink font-semibold">
+                Clear {itemCount} {itemCount === 1 ? "item" : "items"}?
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  clearCart();
+                  setConfirmingClear(false);
+                }}
+                className="min-h-[44px] bg-ctrl-red px-3 text-paper font-semibold hover:bg-terracotta-dark transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+              >
+                Confirm Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingClear(false)}
+                className="min-h-[44px] border border-border-strong bg-paper px-3 text-ink hover:border-ink transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
-      {(unavailableIssues.length > 0 || priceNotices.length > 0) && (
+      {validationError && (
         <div
           role="alert"
-          className="mb-6 border border-ctrl-red/40 bg-ctrl-red/10 p-4 text-xs font-mono text-ink space-y-2"
+          className="mb-6 border border-ctrl-red/40 bg-ctrl-red/10 p-4 text-xs font-mono text-ink flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
         >
-          {unavailableIssues.length > 0 && (
-            <div className="space-y-1">
-              <p className="font-bold uppercase tracking-wider text-ctrl-red">
-                Inventory Update Required
-              </p>
-              <ul className="list-disc pl-5 space-y-0.5 text-ink">
-                {unavailableIssues.map((msg) => (
-                  <li key={msg}>{msg}</li>
-                ))}
-              </ul>
-              <p className="text-[11px] text-ink-soft">
-                Adjust quantities or remove unavailable pieces before proceeding
-                to checkout.
-              </p>
-            </div>
-          )}
-          {priceNotices.length > 0 && (
-            <div className="space-y-1">
-              <p className="font-bold uppercase tracking-wider text-ink">
-                Price Updated
-              </p>
-              <ul className="list-disc pl-5 space-y-0.5 text-ink-soft">
-                {priceNotices.map((msg) => (
-                  <li key={msg}>{msg}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <div className="space-y-1">
+            <p className="font-bold uppercase tracking-wider text-ctrl-red">
+              Unable to Verify Live Stock and Prices
+            </p>
+            <p className="text-ink">{validationError}</p>
+            <p className="text-[11px] text-ink-soft">
+              Checkout is paused until live inventory verification succeeds.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setValidationAttempt((n) => n + 1)}
+            className="min-h-[44px] shrink-0 border border-ctrl-red bg-paper px-4 py-2 text-xs font-mono font-semibold text-ctrl-red hover:bg-ctrl-red hover:text-paper transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
+          >
+            Retry Stock Check
+          </button>
+        </div>
+      )}
+
+      {unavailableIssues.length > 0 && (
+        <div
+          role="alert"
+          className="mb-6 border border-ctrl-red/40 bg-ctrl-red/10 p-4 text-xs font-mono text-ink space-y-1.5"
+        >
+          <p className="font-bold uppercase tracking-wider text-ctrl-red">
+            Inventory Update Required
+          </p>
+          <ul className="list-disc pl-5 space-y-0.5 text-ink">
+            {unavailableIssues.map((msg) => (
+              <li key={msg}>{msg}</li>
+            ))}
+          </ul>
+          <p className="text-[11px] text-ink-soft">
+            Adjust quantities or remove unavailable pieces before proceeding to checkout.
+          </p>
+        </div>
+      )}
+
+      {priceNotices.length > 0 && (
+        <div
+          role="status"
+          className="mb-6 border border-border-strong bg-canvas p-4 text-xs font-mono text-ink space-y-1"
+        >
+          <p className="font-bold uppercase tracking-wider text-ink">
+            Price Updated
+          </p>
+          <ul className="list-disc pl-5 space-y-0.5 text-ink-soft">
+            {priceNotices.map((msg) => (
+              <li key={msg}>{msg}</li>
+            ))}
+          </ul>
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
-        {/* Item Rows */}
         <div className="space-y-4 lg:col-span-8">
-          {items.map((item) => (
-            <CartItemRow
-              key={getCartLineKey(item.productId, item.size)}
-              item={item}
-            />
-          ))}
+          {items.map((item) => {
+            const lineKey = getCartLineKey(item.productId, item.size);
+            return (
+              <CartItemRow
+                key={lineKey}
+                item={item}
+                validation={validationMap[lineKey]}
+                previousPrice={priceChanges[lineKey]?.previousPrice}
+              />
+            );
+          })}
 
           <div className="pt-6 flex items-center justify-between border-t border-border">
             <Link
               href="/catalog"
-              className="type-label inline-flex items-center gap-1.5 text-xs text-ink hover:text-ctrl-red transition-colors underline underline-offset-4 decoration-ctrl-red"
+              className="type-label inline-flex min-h-[44px] items-center gap-1.5 text-xs text-ink hover:text-ctrl-red transition-colors underline underline-offset-4 decoration-ctrl-red focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
             >
               <span>&larr; Back to Catalog</span>
             </Link>
@@ -244,7 +387,6 @@ export default function CartPage() {
           </div>
         </div>
 
-        {/* Sidebar */}
         <div className="lg:col-span-4">
           <OrderSummary
             subtotal={selectedSubtotal}
@@ -252,7 +394,13 @@ export default function CartPage() {
             total={selectedTotal}
             itemCount={selectedItemCount}
             showCheckoutButton
-            disabledCheckout={selectedItemCount === 0 || hasSelectedUnavailable}
+            disabledCheckout={
+              selectedItemCount === 0 ||
+              isValidating ||
+              Boolean(validationError) ||
+              hasSelectedUnavailable
+            }
+            disabledReason={disabledReason}
           />
         </div>
       </div>

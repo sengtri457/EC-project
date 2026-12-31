@@ -10,7 +10,7 @@ import React, {
   useCallback,
   ReactNode,
 } from "react";
-import type { CartItem } from "@/types";
+import type { CartItem, CartValidationItem } from "@/types";
 import { cartReducer } from "@/lib/cartReducer";
 import { getStorageItem, setStorageItem } from "@/lib/storage";
 
@@ -37,6 +37,7 @@ interface CartContextType {
   setItemSelected: (productId: number, selected: boolean, size?: string) => void;
   toggleSelectAll: (selected?: boolean) => void;
   removeSelectedItems: () => void;
+  syncValidation: (results: CartValidationItem[]) => void;
   selectedItems: CartItem[];
   selectedItemCount: number;
   selectedSubtotal: number;
@@ -111,6 +112,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
       maxStock?: number,
       showDrawer = true
     ) => {
+      const effectiveMax = maxStock ?? item.maxStock;
+      if (
+        !Number.isFinite(quantity) ||
+        quantity <= 0 ||
+        (effectiveMax !== undefined && effectiveMax <= 0)
+      ) {
+        return;
+      }
       dispatch({
         type: "ADD",
         payload: { item, quantity, maxStock },
@@ -161,6 +170,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     dispatch({ type: "REMOVE_SELECTED" });
   }, []);
 
+  const syncValidation = useCallback((results: CartValidationItem[]) => {
+    dispatch({ type: "SYNC_VALIDATION", payload: results });
+  }, []);
+
   const itemCount = state.items.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = Number(
     state.items.reduce((sum, item) => sum + item.price * item.quantity, 0).toFixed(2)
@@ -197,6 +210,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setItemSelected,
         toggleSelectAll,
         removeSelectedItems,
+        syncValidation,
         selectedItems,
         selectedItemCount,
         selectedSubtotal,
