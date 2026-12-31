@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ApiError,
+  cancelOrder,
   customerChangePassword,
   customerGetOrders,
 } from "@/lib/api";
@@ -371,6 +372,39 @@ export default function AccountPage() {
   const [totalOrders, setTotalOrders] = useState(0);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmCancelId) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setConfirmCancelId(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [confirmCancelId]);
+
+  const handleConfirmCancelOrder = async (order: Order) => {
+    setCancellingId(order.id);
+    setCancelError(null);
+    try {
+      await cancelOrder(order.id, order.receiptToken);
+      setConfirmCancelId(null);
+      setOrdersLoading(true);
+      setReloadTick((t) => t + 1);
+    } catch (err) {
+      setCancelError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to cancel this order right now. Please try again."
+      );
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   // Password form state
   const [currentPassword, setCurrentPassword] = useState("");
@@ -645,6 +679,15 @@ export default function AccountPage() {
             </div>
           )}
 
+          {cancelError && (
+            <div
+              role="alert"
+              className="border border-ctrl-red/40 bg-ctrl-red/10 p-4 font-mono text-xs text-ctrl-red"
+            >
+              {cancelError}
+            </div>
+          )}
+
           {ordersLoading ? (
             <div className="space-y-4" role="status" aria-label="Loading orders">
               {Array.from({ length: 3 }).map((_, idx) => (
@@ -800,6 +843,44 @@ export default function AccountPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border bg-canvas/30 px-5 py-3">
+                      {isPendingKhqr &&
+                        (confirmCancelId === order.id ? (
+                          <div
+                            role="group"
+                            aria-label={`Confirm cancelling order ${order.id}`}
+                            className="flex flex-wrap items-center gap-2"
+                          >
+                            <button
+                              type="button"
+                              disabled={cancellingId === order.id}
+                              onClick={() => void handleConfirmCancelOrder(order)}
+                              className="type-label inline-flex min-h-[40px] cursor-pointer items-center justify-center bg-ctrl-red px-4 py-2 text-[11px] uppercase tracking-wider text-paper transition-colors hover:bg-terracotta-dark disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {cancellingId === order.id
+                                ? "Cancelling..."
+                                : "Confirm Cancel"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={cancellingId === order.id}
+                              onClick={() => setConfirmCancelId(null)}
+                              className="type-label inline-flex min-h-[40px] cursor-pointer items-center justify-center border border-border-strong bg-paper px-3 py-2 text-[11px] uppercase tracking-wider text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Keep
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelError(null);
+                              setConfirmCancelId(order.id);
+                            }}
+                            className="type-label inline-flex min-h-[40px] cursor-pointer items-center justify-center border border-ctrl-red/60 bg-paper px-4 py-2 text-[11px] uppercase tracking-wider text-ctrl-red transition-colors hover:bg-ctrl-red hover:text-paper"
+                          >
+                            Cancel Order
+                          </button>
+                        ))}
                       {isPendingKhqr && (
                         <Link
                           href={invoiceHref}

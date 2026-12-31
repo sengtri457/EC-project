@@ -2,13 +2,14 @@ import os
 import pytest
 from app import create_app
 from app.extensions import db as _db
-from app.routes import admin_auth, customer_auth
+from app.routes import admin_auth, customer_auth, orders
 
 
 @pytest.fixture()
 def app():
     admin_auth._LOGIN_ATTEMPTS.clear()
     customer_auth._LOGIN_ATTEMPTS.clear()
+    orders._LOOKUP_ATTEMPTS.clear()
     test_db_url = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
     application = create_app(
         {
@@ -31,6 +32,7 @@ def app():
         _db.drop_all()
     admin_auth._LOGIN_ATTEMPTS.clear()
     customer_auth._LOGIN_ATTEMPTS.clear()
+    orders._LOOKUP_ATTEMPTS.clear()
 
 
 @pytest.fixture()

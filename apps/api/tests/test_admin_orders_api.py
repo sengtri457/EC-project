@@ -274,3 +274,76 @@ def test_admin_orders_supports_optional_pagination(app, client, monkeypatch):
     assert body["perPage"] == 2
     assert body["pages"] == 2
     assert len(body["orders"]) == 1
+
+
+def test_admin_cancel_paid_order_sets_refunded_and_shipped_can_cancel(
+    app, client, monkeypatch
+):
+    _seed_and_login(client, monkeypatch)
+    p1_initial = db.session.get(Product, 1).stock
+    p3_initial = db.session.get(Product, 3).stock
+
+    khqr_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": {
+                "name": "Paid Buyer",
+                "email": "paid-cancel@example.com",
+                "phone": "012666777",
+                "cityProvince": "Phnom Penh",
+                "khanDistrict": "Daun Penh",
+                "streetAddress": "House #12, St 19",
+                "shippingMethod": "phnom_penh_express",
+                "paymentMethod": "khqr",
+            },
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert khqr_resp.status_code == 201
+    paid_code = khqr_resp.get_json()["order"]["id"]
+    assert (
+        client.patch(
+            f"/api/admin/orders/{paid_code}/status", json={"status": "paid"}
+        ).status_code
+        == 200
+    )
+    refunded = client.patch(
+        f"/api/admin/orders/{paid_code}/status", json={"status": "cancelled"}
+    )
+    assert refunded.status_code == 200
+    assert refunded.get_json()["order"]["status"] == "cancelled"
+    assert refunded.get_json()["order"]["paymentStatus"] == "refunded"
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == p1_initial
+
+    cod_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": {
+                "name": "COD Refused",
+                "email": "cod-refused@example.com",
+                "phone": "098222333",
+                "cityProvince": "Siem Reap",
+                "streetAddress": "Road 6",
+                "shippingMethod": "provincial",
+                "paymentMethod": "cod",
+            },
+            "items": [{"productId": 3, "quantity": 2, "size": "M"}],
+        },
+    )
+    assert cod_resp.status_code == 201
+    cod_code = cod_resp.get_json()["order"]["id"]
+    assert (
+        client.patch(
+            f"/api/admin/orders/{cod_code}/status", json={"status": "shipped"}
+        ).status_code
+        == 200
+    )
+    refused = client.patch(
+        f"/api/admin/orders/{cod_code}/status", json={"status": "cancelled"}
+    )
+    assert refused.status_code == 200
+    assert refused.get_json()["order"]["status"] == "cancelled"
+    assert refused.get_json()["order"]["paymentStatus"] == "failed"
+    db.session.expire_all()
+    assert db.session.get(Product, 3).stock == p3_initial

@@ -5,22 +5,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ApiError, lookupOrder } from "@/lib/api";
 import { toKhr } from "@/lib/cambodiaLocations";
+import { getOrderTimeline } from "@/lib/orderTracking";
 import type { CreateOrderResponse } from "@/types";
-
-const TIMELINE_STEPS = [
-  { key: "pending_payment", label: "Pending Payment" },
-  { key: "paid", label: "Paid" },
-  { key: "processing", label: "Processing" },
-  { key: "shipped", label: "Shipped" },
-  { key: "delivered", label: "Delivered" },
-] as const;
-
-function getStepIndex(status?: string): number {
-  if (status === "confirmed") return 2;
-  if (status === "out_for_delivery") return 3;
-  const idx = TIMELINE_STEPS.findIndex((step) => step.key === status);
-  return idx >= 0 ? idx : 0;
-}
 
 function getStatusLabel(status?: string): string {
   switch (status) {
@@ -87,7 +73,7 @@ function OrderTrackContent() {
     order.paymentStatus !== "paid" &&
     !isCancelled &&
     order.paymentStatus !== "expired";
-  const activeStepIndex = getStepIndex(order?.status);
+  const timeline = order ? getOrderTimeline(order) : null;
   const invoiceHref = order
     ? token
       ? `/invoice/${order.id}?token=${encodeURIComponent(token)}`
@@ -218,43 +204,59 @@ function OrderTrackContent() {
             </div>
           </div>
 
-          <div className="border-b border-border p-6 bg-canvas/40">
+          <div className="border-b border-border p-6 bg-canvas/40 space-y-3">
             {isCancelled ? (
               <div className="border border-ctrl-red/30 bg-ctrl-red/5 p-4 text-xs font-mono text-ctrl-red">
                 {order.paymentStatus === "expired"
                   ? "This KHQR payment window expired and reserved stock was released."
-                  : "This order has been cancelled."}
+                  : order.paymentStatus === "refunded"
+                    ? "This order was cancelled and its payment has been marked refunded."
+                    : "This order has been cancelled."}
               </div>
-            ) : (
-              <ol
-                aria-label="Order progress"
-                className="grid grid-cols-2 gap-3 sm:grid-cols-5"
-              >
-                {TIMELINE_STEPS.map((step, index) => {
-                  const isComplete = index <= activeStepIndex;
-                  const isCurrent = index === activeStepIndex;
-                  return (
-                    <li
-                      key={step.key}
-                      className={`border p-3 text-center font-mono ${
-                        isCurrent
-                          ? "border-ink bg-ink text-paper"
-                          : isComplete
-                            ? "border-sage/40 bg-sage/10 text-sage"
-                            : "border-border bg-paper text-ink-soft"
-                      }`}
-                    >
-                      <span className="block text-[10px] opacity-75">
-                        0{index + 1}
-                      </span>
-                      <span className="mt-1 block text-[11px] font-semibold uppercase tracking-wide">
-                        {step.label}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
+            ) : timeline ? (
+              <>
+                <ol
+                  aria-label="Order progress"
+                  className={`grid gap-3 ${
+                    timeline.isCod
+                      ? "grid-cols-1 sm:grid-cols-3"
+                      : "grid-cols-2 sm:grid-cols-5"
+                  }`}
+                >
+                  {timeline.steps.map((step, index) => {
+                    const isComplete = index <= timeline.activeStepIndex;
+                    const isCurrent = index === timeline.activeStepIndex;
+                    return (
+                      <li
+                        key={step.key}
+                        className={`border p-3 text-center font-mono ${
+                          isCurrent
+                            ? "border-ink bg-ink text-paper"
+                            : isComplete
+                              ? "border-sage/40 bg-sage/10 text-sage"
+                              : "border-border bg-paper text-ink-soft"
+                        }`}
+                      >
+                        <span className="block text-[10px] opacity-75">
+                          0{index + 1}
+                        </span>
+                        <span className="mt-1 block text-[11px] font-semibold uppercase tracking-wide">
+                          {step.label}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+                {timeline.isCod && (
+                  <p className="text-[11px] font-mono text-ink-soft text-center">
+                    {order.status === "delivered" ||
+                    order.paymentStatus === "paid"
+                      ? "Cash on Delivery: paid upon delivery."
+                      : "Cash on Delivery: payment will be collected by the rider upon delivery."}
+                  </p>
+                )}
+              </>
+            ) : null}
           </div>
 
           <div className="p-6 space-y-5">

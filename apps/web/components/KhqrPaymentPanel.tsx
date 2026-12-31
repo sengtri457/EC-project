@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { KhqrPayload, Order } from "@/types";
-import { ApiError, confirmDemoKhqr, verifyKhqr } from "@/lib/api";
+import { ApiError, confirmDemoKhqr, getOrderByCode, verifyKhqr } from "@/lib/api";
 import { toKhr } from "@/lib/cambodiaLocations";
 import {
+  formatKhqrCountdown,
   getInitialKhqrStatusMessage,
+  getRemainingSeconds,
   interpretKhqrVerification,
 } from "@/lib/khqrStatus";
 
@@ -15,6 +17,7 @@ interface KhqrPaymentPanelProps {
   khqr: KhqrPayload;
   receiptToken?: string;
   onPaymentConfirmed: (updatedOrder: Order) => void;
+  onOrderExpired?: (updatedOrder?: Order) => void;
 }
 
 export default function KhqrPaymentPanel({
@@ -22,7 +25,9 @@ export default function KhqrPaymentPanel({
   khqr,
   receiptToken,
   onPaymentConfirmed,
+  onOrderExpired,
 }: KhqrPaymentPanelProps) {
+  const expiresAt = order.payment?.expiresAt ?? null;
   const [statusMessage, setStatusMessage] = useState<string>(() =>
     getInitialKhqrStatusMessage(khqr)
   );
@@ -30,8 +35,12 @@ export default function KhqrPaymentPanel({
   const [autoPollPaused, setAutoPollPaused] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [isConfirmingDemo, setIsConfirmingDemo] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(() =>
+    getRemainingSeconds(expiresAt)
+  );
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
+  const notifiedExpiredRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -40,9 +49,48 @@ export default function KhqrPaymentPanel({
     };
   }, []);
 
+  const notifyExpired = useCallback(async () => {
+    if (notifiedExpiredRef.current) return;
+    notifiedExpiredRef.current = true;
+    setAutoPollPaused(true);
+    setStatusMessage(
+      "This KHQR payment window has expired. Please place a new order to generate a fresh QR code."
+    );
+    try {
+      const fresh = await getOrderByCode(order.id, receiptToken);
+      if (!mountedRef.current) return;
+      onOrderExpired?.(fresh.order);
+    } catch {
+      if (!mountedRef.current) return;
+      onOrderExpired?.();
+    }
+  }, [order.id, receiptToken, onOrderExpired]);
+
+  useEffect(() => {
+    if (!expiresAt) return;
+
+    const tick = () => {
+      const secs = getRemainingSeconds(expiresAt);
+      if (!mountedRef.current) return;
+      setRemainingSeconds(secs);
+      if (secs !== null && secs <= 0) {
+        void notifyExpired();
+      }
+    };
+
+    const initialTimer = setTimeout(tick, 0);
+    const interval = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
+  }, [expiresAt, notifyExpired]);
+
+  const isExpiredByTimer = remainingSeconds !== null && remainingSeconds <= 0;
+
   const handleCheckPayment = useCallback(
     async (manual = false) => {
-      if (inFlightRef.current) return;
+      if (inFlightRef.current || isExpiredByTimer) return;
       inFlightRef.current = true;
       setIsChecking(true);
       if (manual) {
@@ -63,6 +111,8 @@ export default function KhqrPaymentPanel({
 
         if (result.paid) {
           onPaymentConfirmed(result.order);
+        } else if (result.verification.status === "EXPIRED") {
+          void notifyExpired();
         }
       } catch (err) {
         if (!mountedRef.current) return;
@@ -73,6 +123,7 @@ export default function KhqrPaymentPanel({
         setErrorMessage(message);
         if (err instanceof ApiError && err.status === 409) {
           setAutoPollPaused(true);
+          void notifyExpired();
         }
       } finally {
         inFlightRef.current = false;
@@ -81,18 +132,18 @@ export default function KhqrPaymentPanel({
         }
       }
     },
-    [order.id, receiptToken, onPaymentConfirmed]
+    [order.id, receiptToken, onPaymentConfirmed, notifyExpired, isExpiredByTimer]
   );
 
   useEffect(() => {
-    if (khqr.mode !== "live" || autoPollPaused) return;
+    if (khqr.mode !== "live" || autoPollPaused || isExpiredByTimer) return;
 
     const interval = setInterval(() => {
       void handleCheckPayment(false);
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [khqr.mode, autoPollPaused, handleCheckPayment]);
+  }, [khqr.mode, autoPollPaused, isExpiredByTimer, handleCheckPayment]);
 
   const handleDemoConfirm = async () => {
     setIsConfirmingDemo(true);
@@ -111,6 +162,9 @@ export default function KhqrPaymentPanel({
           ? err.message
           : "Unable to confirm demo payment.";
       setErrorMessage(message);
+      if (err instanceof ApiError && err.status === 409) {
+        void notifyExpired();
+      }
     } finally {
       if (mountedRef.current) {
         setIsConfirmingDemo(false);
@@ -143,13 +197,30 @@ export default function KhqrPaymentPanel({
             <p className="text-xs font-mono text-ink mt-0.5">
               Bill Ref: <strong>{order.id}</strong>
             </p>
+            {remainingSeconds !== null && (
+              <p
+                className={`mt-1 text-[11px] font-mono ${
+                  remainingSeconds <= 300
+                    ? "text-ctrl-red font-semibold"
+                    : "text-ink-soft"
+                }`}
+              >
+                {remainingSeconds <= 0
+                  ? "Payment window expired"
+                  : `Expires in ${formatKhqrCountdown(remainingSeconds)}`}
+              </p>
+            )}
           </div>
           <div className="text-right font-mono">
             <p className="text-xl font-bold text-ink">
-              ${order.total.toFixed(2)}
+              {khqr.currency === "KHR"
+                ? `${Math.round(khqr.amount).toLocaleString("en-US")} ៛`
+                : `$${order.total.toFixed(2)}`}
             </p>
             <p className="text-[11px] text-ink-soft">
-              ≈ {toKhr(order.total)}
+              {khqr.currency === "KHR"
+                ? `≈ $${order.total.toFixed(2)} USD`
+                : `≈ ${toKhr(order.total)}`}
             </p>
           </div>
         </div>
@@ -187,8 +258,8 @@ export default function KhqrPaymentPanel({
             <button
               type="button"
               onClick={() => void handleCheckPayment(true)}
-              disabled={isChecking}
-              className="type-label w-full min-h-[44px] border border-ink bg-paper py-3 text-xs uppercase tracking-widest text-ink hover:bg-canvas transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={isChecking || isExpiredByTimer}
+              className="type-label w-full min-h-[44px] border border-ink bg-paper py-3 text-xs uppercase tracking-widest text-ink hover:bg-canvas transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
             >
               {isChecking ? "Checking Status..." : "Check Payment Status"}
             </button>
@@ -198,8 +269,8 @@ export default function KhqrPaymentPanel({
             <button
               type="button"
               onClick={handleDemoConfirm}
-              disabled={isConfirmingDemo}
-              className="type-label w-full min-h-[44px] bg-ink py-3 text-xs uppercase tracking-widest text-paper hover:bg-ink-soft transition-colors cursor-pointer font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={isConfirmingDemo || isExpiredByTimer}
+              className="type-label w-full min-h-[44px] bg-ink py-3 text-xs uppercase tracking-widest text-paper hover:bg-ink-soft transition-colors cursor-pointer font-semibold disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red"
             >
               {isConfirmingDemo
                 ? "Confirming Payment..."

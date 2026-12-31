@@ -834,3 +834,195 @@ def test_checkout_config_reflects_demo_and_production_flags(app, client):
         "allowDemoConfirm": True,
         "supportedKhqrCurrencies": ["USD", "KHR"],
     }
+
+
+def test_create_order_idempotency_key_returns_original_without_double_decrement(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    initial_stock = db.session.get(Product, 1).stock
+    payload = {
+        "customer": _base_customer(email="idem@example.com"),
+        "items": [{"productId": 1, "quantity": 2, "size": "M"}],
+    }
+
+    first = client.post(
+        "/api/orders",
+        json=payload,
+        headers={"Idempotency-Key": "idem-order-001"},
+    )
+    assert first.status_code == 201
+    first_body = first.get_json()
+
+    second = client.post(
+        "/api/orders",
+        json=payload,
+        headers={"Idempotency-Key": "idem-order-001"},
+    )
+    assert second.status_code == 200
+    second_body = second.get_json()
+    assert second_body["idempotentReplay"] is True
+    assert second_body["order"]["id"] == first_body["order"]["id"]
+    assert second_body["receiptToken"] == first_body["receiptToken"]
+    assert second_body["khqr"]["md5"] == first_body["khqr"]["md5"]
+
+    db.session.expire_all()
+    assert db.session.query(Order).count() == 1
+    assert db.session.get(Product, 1).stock == initial_stock - 2
+
+    other_email = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(email="other@example.com"),
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+        },
+        headers={"Idempotency-Key": "idem-order-001"},
+    )
+    assert other_email.status_code == 409
+
+
+def test_customer_cancel_pending_payment_order_restores_stock_and_blocks_non_pending(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    initial_stock = db.session.get(Product, 1).stock
+
+    created = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(paymentMethod="khqr"),
+            "items": [{"productId": 1, "quantity": 2, "size": "M"}],
+        },
+    )
+    assert created.status_code == 201
+    order_code = created.get_json()["order"]["id"]
+    token = created.get_json()["receiptToken"]
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == initial_stock - 2
+
+    assert client.post(f"/api/orders/{order_code}/cancel").status_code == 403
+
+    cancelled = client.post(f"/api/orders/{order_code}/cancel?token={token}")
+    assert cancelled.status_code == 200
+    body = cancelled.get_json()
+    assert body["cancelled"] is True
+    assert body["order"]["status"] == "cancelled"
+    assert body["order"]["paymentStatus"] == "failed"
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == initial_stock
+
+    repeat = client.post(f"/api/orders/{order_code}/cancel?token={token}")
+    assert repeat.status_code == 409
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == initial_stock
+
+    cod = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(paymentMethod="cod"),
+            "items": [{"productId": 3, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert cod.status_code == 201
+    cod_code = cod.get_json()["order"]["id"]
+    cod_token = cod.get_json()["receiptToken"]
+    assert client.post(f"/api/orders/{cod_code}/cancel?token={cod_token}").status_code == 409
+
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Owner Buyer",
+            "email": "owner-cancel@example.com",
+            "phone": "012888999",
+            "password": "Password123!",
+        },
+    )
+    assert reg.status_code == 201
+    owned = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(email="owner-cancel@example.com", paymentMethod="khqr"),
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert owned.status_code == 201
+    owned_code = owned.get_json()["order"]["id"]
+    owned_cancel = client.post(f"/api/orders/{owned_code}/cancel")
+    assert owned_cancel.status_code == 200
+    assert owned_cancel.get_json()["order"]["status"] == "cancelled"
+    db.session.expire_all()
+    assert db.session.get(Product, 1).stock == initial_stock
+
+
+def test_orders_unsafe_routes_reject_cross_origin_and_lookup_rate_limits(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    evil = {"Origin": "https://evil.example"}
+
+    assert (
+        client.post(
+            "/api/orders",
+            json={
+                "customer": _base_customer(),
+                "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+            },
+            headers=evil,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/orders/lookup",
+            json={"orderCode": "ORD-1", "contact": "a@b.com"},
+            headers=evil,
+        ).status_code
+        == 403
+    )
+    assert client.post("/api/orders/ORD-1/cancel", headers=evil).status_code == 403
+    assert client.post("/api/orders/ORD-1/khqr/verify", headers=evil).status_code == 403
+    assert (
+        client.post("/api/orders/ORD-1/khqr/confirm-demo", headers=evil).status_code
+        == 403
+    )
+
+    for _ in range(orders_route.MAX_LOOKUP_ATTEMPTS):
+        resp = client.post(
+            "/api/orders/lookup",
+            json={"orderCode": "ORD-MISSING", "contact": "nobody@example.com"},
+        )
+        assert resp.status_code == 404
+
+    blocked = client.post(
+        "/api/orders/lookup",
+        json={"orderCode": "ORD-MISSING", "contact": "nobody@example.com"},
+    )
+    assert blocked.status_code == 429
+
+
+def test_product_reads_expire_stale_khqr_orders_and_restore_stock(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    initial_stock = db.session.get(Product, 1).stock
+
+    created = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(paymentMethod="khqr"),
+            "items": [{"productId": 1, "quantity": 2, "size": "M"}],
+        },
+    )
+    assert created.status_code == 201
+    order_code = created.get_json()["order"]["id"]
+    order = db.session.query(Order).filter_by(order_code=order_code).one()
+    order.latest_payment.expires_at = datetime.now(timezone.utc) - timedelta(minutes=2)
+    db.session.commit()
+
+    product_resp = client.get("/api/products/1")
+    assert product_resp.status_code == 200
+    assert product_resp.get_json()["product"]["stock"] == initial_stock
+    db.session.expire_all()
+    refreshed = db.session.query(Order).filter_by(order_code=order_code).one()
+    assert refreshed.status == "cancelled"
+    assert refreshed.latest_payment.status == "expired"

@@ -113,7 +113,7 @@ export async function serverGetProducts(
   });
 
   const response = await fetch(`${getServerApiBase()}/api/products${query}`, {
-    next: { revalidate: 60 },
+    cache: "no-store",
   });
   const data = await parseApiResponse<{ products: Product[]; total: number }>(
     response
@@ -143,7 +143,7 @@ export async function serverGetProductById(
   id: number
 ): Promise<Product | null> {
   const response = await fetch(`${getServerApiBase()}/api/products/${id}`, {
-    next: { revalidate: 60 },
+    cache: "no-store",
   });
   if (response.status === 404) {
     return null;
@@ -154,7 +154,7 @@ export async function serverGetProductById(
 
 export async function serverGetCapsules(): Promise<CapsuleGroup[]> {
   const response = await fetch(`${getServerApiBase()}/api/capsules`, {
-    next: { revalidate: 60 },
+    cache: "no-store",
   });
   const data = await parseApiResponse<{ capsules: CapsuleGroup[] }>(response);
   return (data.capsules || []).map((group) => ({
@@ -209,12 +209,28 @@ export async function getCheckoutConfig(): Promise<CheckoutConfig> {
 }
 
 export async function createOrder(
-  payload: CreateOrderPayload
+  payload: CreateOrderPayload,
+  idempotencyKey?: string
 ): Promise<CreateOrderResponse> {
+  const headers: Record<string, string> = {};
+  if (idempotencyKey && idempotencyKey.trim()) {
+    headers["Idempotency-Key"] = idempotencyKey.trim();
+  }
   return clientFetch<CreateOrderResponse>("/api/orders", {
     method: "POST",
+    headers,
     body: JSON.stringify(payload),
   });
+}
+
+export async function cancelOrder(
+  orderCode: string,
+  token?: string
+): Promise<{ cancelled: boolean; order: Order }> {
+  return clientFetch<{ cancelled: boolean; order: Order }>(
+    `/api/orders/${encodeURIComponent(orderCode)}/cancel${buildReceiptTokenQuery(token)}`,
+    { method: "POST" }
+  );
 }
 
 export async function getOrderByCode(

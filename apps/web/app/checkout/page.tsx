@@ -57,6 +57,17 @@ export default function CheckoutPage() {
   } = useCart();
   const { user, isLoaded: isAuthLoaded } = useAuth();
   const prefilledRef = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  const generateIdempotencyKey = () => {
+    if (
+      typeof crypto !== "undefined" &&
+      typeof crypto.randomUUID === "function"
+    ) {
+      return `ord-${crypto.randomUUID()}`;
+    }
+    return `ord-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  };
 
   const [validationAttempt, setValidationAttempt] = useState(0);
   const [validationState, setValidationState] = useState<{
@@ -80,6 +91,10 @@ export default function CheckoutPage() {
   }, [items]);
 
   const selectedSignature = getCartValidationSignature(items);
+
+  useEffect(() => {
+    idempotencyKeyRef.current = null;
+  }, [selectedSignature]);
 
   useEffect(() => {
     if (!isLoaded || isSubmitted || !selectedSignature) {
@@ -239,6 +254,7 @@ export default function CheckoutPage() {
   );
 
   const handleChange = (field: keyof CheckoutFormState, value: string) => {
+    idempotencyKeyRef.current = null;
     setFormData((prev) => {
       const next = { ...prev, [field]: value };
       if (field === "cityProvince" && value !== prev.cityProvince) {
@@ -281,6 +297,7 @@ export default function CheckoutPage() {
 
   const handleAutofillAccount = () => {
     if (!user) return;
+    idempotencyKeyRef.current = null;
     const cityProvince = user.address?.cityProvince || "Phnom Penh";
     const targetIsPP = isPhnomPenh(cityProvince);
     setFormData((prev) => ({
@@ -339,6 +356,7 @@ export default function CheckoutPage() {
   const handleApplySampleAddress = (index: number) => {
     const sample = SAMPLE_CHECKOUT_ADDRESSES[index];
     if (!sample) return;
+    idempotencyKeyRef.current = null;
     const targetIsPP = isPhnomPenh(sample.cityProvince);
     setFormData((prev) => ({
       ...prev,
@@ -498,32 +516,42 @@ export default function CheckoutPage() {
         return;
       }
 
-      const response = await createOrder({
-        customer: {
-          name: formData.name.trim(),
-          email: formData.email.trim(),
-          phone: formData.phone.trim(),
-          telegram: formData.telegram?.trim() || undefined,
-          address: fullAddressString,
-          cityProvince: formData.cityProvince,
-          khanDistrict: formData.khanDistrict?.trim() || undefined,
-          sangkatCommune: formData.sangkatCommune?.trim() || undefined,
-          streetAddress: formData.streetAddress.trim(),
-          landmark: formData.landmark?.trim() || undefined,
-          shippingMethod: activeShippingMethod,
-          paymentMethod: effectivePaymentMethod,
-          orderNotes: formData.orderNotes?.trim() || undefined,
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current = generateIdempotencyKey();
+      }
+      const response = await createOrder(
+        {
+          customer: {
+            name: formData.name.trim(),
+            email: formData.email.trim(),
+            phone: formData.phone.trim(),
+            telegram: formData.telegram?.trim() || undefined,
+            address: fullAddressString,
+            cityProvince: formData.cityProvince,
+            khanDistrict: formData.khanDistrict?.trim() || undefined,
+            sangkatCommune: formData.sangkatCommune?.trim() || undefined,
+            streetAddress: formData.streetAddress.trim(),
+            landmark: formData.landmark?.trim() || undefined,
+            shippingMethod: activeShippingMethod,
+            paymentMethod: effectivePaymentMethod,
+            orderNotes: formData.orderNotes?.trim() || undefined,
+          },
+          items: itemsPayload,
+          currency: effectivePaymentMethod === "khqr" ? khqrCurrency : "USD",
         },
-        items: itemsPayload,
-        currency: effectivePaymentMethod === "khqr" ? khqrCurrency : "USD",
-      });
+        idempotencyKeyRef.current
+      );
 
+      idempotencyKeyRef.current = null;
       setIsSubmitted(true);
       removeSelectedItems();
       startTransition(() => {
-        router.push(buildInvoiceHref(response.order.id, response.receiptToken));
+        router.replace(buildInvoiceHref(response.order.id, response.receiptToken));
       });
     } catch (err) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+        idempotencyKeyRef.current = null;
+      }
       const message =
         err instanceof ApiError
           ? err.message
@@ -1320,7 +1348,10 @@ export default function CheckoutPage() {
                         type="button"
                         role="radio"
                         aria-checked={khqrCurrency === "USD"}
-                        onClick={() => setKhqrCurrency("USD")}
+                        onClick={() => {
+                          idempotencyKeyRef.current = null;
+                          setKhqrCurrency("USD");
+                        }}
                         className={`min-h-[44px] border px-3 py-1.5 text-[11px] font-mono transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red ${
                           khqrCurrency === "USD"
                             ? "border-ink bg-ink text-paper font-semibold"
@@ -1333,7 +1364,10 @@ export default function CheckoutPage() {
                         type="button"
                         role="radio"
                         aria-checked={khqrCurrency === "KHR"}
-                        onClick={() => setKhqrCurrency("KHR")}
+                        onClick={() => {
+                          idempotencyKeyRef.current = null;
+                          setKhqrCurrency("KHR");
+                        }}
                         className={`min-h-[44px] border px-3 py-1.5 text-[11px] font-mono transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ctrl-red ${
                           khqrCurrency === "KHR"
                             ? "border-ink bg-ink text-paper font-semibold"
