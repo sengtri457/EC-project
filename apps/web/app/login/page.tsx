@@ -4,6 +4,7 @@ import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ApiError } from "@/lib/api";
+import { CAMBODIA_PHONE_ERROR, isValidCambodiaPhone } from "@/lib/validation";
 import { useAuth } from "@/context/AuthContext";
 
 function LoginForm() {
@@ -37,9 +38,8 @@ function LoginForm() {
         setError("Please enter your full name (at least 2 characters).");
         return;
       }
-      const phoneDigits = phone.replace(/\D/g, "");
-      if (phoneDigits.length < 8 || phoneDigits.length > 15) {
-        setError("Please enter a valid phone number (8 to 15 digits).");
+      if (!isValidCambodiaPhone(phone)) {
+        setError(CAMBODIA_PHONE_ERROR);
         return;
       }
     }

@@ -1,4 +1,3 @@
-import re
 import secrets
 from datetime import datetime, timezone
 from flask import Blueprint, current_app, jsonify, request, session
@@ -14,6 +13,7 @@ from app.services.orders import (
     get_order_by_code,
     verify_order_receipt_token,
 )
+from app.services.phone import phones_match
 
 orders_bp = Blueprint("orders", __name__, url_prefix="/api")
 
@@ -30,6 +30,27 @@ def _has_order_access(order) -> bool:
             return True
     provided = request.args.get("token") or request.headers.get("X-Receipt-Token")
     return verify_order_receipt_token(order, provided)
+
+
+@orders_bp.get("/checkout/config")
+def get_checkout_config():
+    allow_demo_card = bool(current_app.config.get("ALLOW_DEMO_CARD_PAYMENT", False))
+    allow_demo_confirm = bool(current_app.config.get("KHQR_ALLOW_DEMO_CONFIRM", False))
+    khqr_mode = (
+        "live" if (current_app.config.get("BAKONG_API_TOKEN") or "").strip() else "demo"
+    )
+    return (
+        jsonify(
+            {
+                "allowDemoCard": allow_demo_card,
+                "allowDemoAutofill": allow_demo_card or allow_demo_confirm,
+                "khqrMode": khqr_mode,
+                "allowDemoConfirm": allow_demo_confirm,
+                "supportedKhqrCurrencies": ["USD", "KHR"],
+            }
+        ),
+        200,
+    )
 
 
 @orders_bp.post("/orders")
@@ -75,10 +96,7 @@ def lookup_order():
                 contact.lower(), order.recipient_email.strip().lower()
             )
         else:
-            contact_digits = re.sub(r"\D", "", contact)
-            stored_digits = re.sub(r"\D", "", order.recipient_phone or "")
-            if len(contact_digits) >= 7 and len(stored_digits) >= 7:
-                matched = secrets.compare_digest(contact_digits, stored_digits)
+            matched = phones_match(contact, order.recipient_phone)
 
     if order is None or not matched:
         return (

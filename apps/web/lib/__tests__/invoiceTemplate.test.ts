@@ -72,4 +72,44 @@ describe("buildInvoiceHtml", () => {
     expect(html).toContain("Card Payment");
     expect(html).not.toContain("4242");
   });
+
+  it("renders Phnom Penh khanDistrict even when sangkatCommune is empty", () => {
+    const html = buildInvoiceHtml({
+      ...baseOrder,
+      customer: {
+        ...baseOrder.customer,
+        cityProvince: "Phnom Penh",
+        sangkatCommune: "",
+        khanDistrict: "Daun Penh",
+      },
+    });
+    expect(html).toContain("Khan Daun Penh");
+  });
+
+  it("does not prefix Khan or Sangkat onto provincial districts", () => {
+    const withoutCommune = buildInvoiceHtml({
+      ...baseOrder,
+      customer: {
+        ...baseOrder.customer,
+        cityProvince: "Siem Reap",
+        sangkatCommune: "",
+        khanDistrict: "Krong Siem Reap",
+      },
+    });
+    expect(withoutCommune).toContain("Krong Siem Reap");
+    expect(withoutCommune).not.toContain("Khan Krong Siem Reap");
+
+    const withCommune = buildInvoiceHtml({
+      ...baseOrder,
+      customer: {
+        ...baseOrder.customer,
+        cityProvince: "Siem Reap",
+        sangkatCommune: "Sala Kamreuk",
+        khanDistrict: "Krong Siem Reap",
+      },
+    });
+    expect(withCommune).toContain("Sala Kamreuk, Krong Siem Reap");
+    expect(withCommune).not.toContain("Khan ");
+    expect(withCommune).not.toContain("Sangkat ");
+  });
 });

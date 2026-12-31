@@ -406,3 +406,77 @@ def test_customer_order_ownership_guest_upgrade_and_snapshot_isolation(
     matched_history = client.get("/api/auth/orders").get_json()
     assert [o["id"] for o in matched_history["orders"]] == [matched_code]
     assert client.get(f"/api/orders/{matched_code}").status_code == 200
+
+
+def test_customer_registration_claims_guest_orders_across_cambodia_phone_formats(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+
+    bad_reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Bad Phone",
+            "email": "badphone@example.com",
+            "phone": "0123456789012345",
+            "password": "Password123!",
+        },
+    )
+    assert bad_reg.status_code == 400
+    assert bad_reg.get_json()["field"] == "phone"
+
+    guest_local = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(email="crossphone@example.com", phone="012 345 678"),
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert guest_local.status_code == 201
+    local_code = guest_local.get_json()["order"]["id"]
+
+    reg_intl = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Cross Phone",
+            "email": "crossphone@example.com",
+            "phone": "+855 12 345 678",
+            "password": "Password123!",
+        },
+    )
+    assert reg_intl.status_code == 201
+    history = client.get("/api/auth/orders").get_json()
+    assert [o["id"] for o in history["orders"]] == [local_code]
+
+    bad_profile_phone = client.patch("/api/auth/profile", json={"phone": "1234"})
+    assert bad_profile_phone.status_code == 400
+    assert bad_profile_phone.get_json()["field"] == "phone"
+
+    ok_profile_phone = client.patch(
+        "/api/auth/profile", json={"phone": "096 123 4567"}
+    )
+    assert ok_profile_phone.status_code == 200
+    client.post("/api/auth/logout")
+
+    guest_ten_digit = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(email="tendigit@example.com", phone="+855 96 123 4567"),
+            "items": [{"productId": 3, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert guest_ten_digit.status_code == 201
+    ten_digit_code = guest_ten_digit.get_json()["order"]["id"]
+
+    reg_ten_digit = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Ten Digit",
+            "email": "tendigit@example.com",
+            "phone": "855961234567",
+            "password": "Password123!",
+        },
+    )
+    assert reg_ten_digit.status_code == 201
+    ten_history = client.get("/api/auth/orders").get_json()
+    assert [o["id"] for o in ten_history["orders"]] == [ten_digit_code]

@@ -1,5 +1,4 @@
 import re
-import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -10,6 +9,11 @@ from app.extensions import db
 from app.models import Customer, Order
 from app.services.orders import VALID_ORDER_STATUSES, expire_stale_khqr_orders
 from app.services.pagination import paginate_query
+from app.services.phone import (
+    CAMBODIA_PHONE_ERROR,
+    is_valid_cambodia_phone,
+    phones_match,
+)
 
 customer_auth_bp = Blueprint("customer_auth", __name__, url_prefix="/api/auth")
 
@@ -52,10 +56,6 @@ def _as_utc(dt: datetime) -> datetime:
     if dt.tzinfo is not None:
         return dt.astimezone(timezone.utc)
     return dt.replace(tzinfo=timezone.utc)
-
-
-def _digits_only(value: str | None) -> str:
-    return re.sub(r"\D", "", value or "")
 
 
 def get_authenticated_customer() -> Customer | None:
@@ -156,9 +156,8 @@ def customer_register():
     if not email or not EMAIL_PATTERN.match(email):
         return jsonify({"error": "Please provide a valid email address.", "field": "email"}), 400
 
-    phone_digits = _digits_only(phone)
-    if len(phone_digits) < 8 or len(phone_digits) > 15:
-        return jsonify({"error": "Please enter a valid phone number (8 to 15 digits).", "field": "phone"}), 400
+    if not is_valid_cambodia_phone(phone):
+        return jsonify({"error": CAMBODIA_PHONE_ERROR, "field": "phone"}), 400
     if not isinstance(password, str) or len(password) < 8:
         return jsonify({"error": "Password must be at least 8 characters.", "field": "password"}), 400
 
@@ -176,14 +175,9 @@ def customer_register():
 
     now = datetime.now(timezone.utc)
     if existing is not None:
-        existing_digits = _digits_only(existing.phone)
-        phone_matches = (
-            len(existing_digits) >= 7
-            and len(phone_digits) >= 7
-            and secrets.compare_digest(existing_digits, phone_digits)
-        )
+        phone_matches = phones_match(existing.phone, phone)
         if phone_matches:
-            # Matching phone digits allow claiming the prior guest order history.
+            # Matching normalized phone allows claiming prior guest order history.
             registered_at = _as_utc(existing.created_at)
         else:
             # Hide pre-existing guest orders when phone ownership does not match.
@@ -291,9 +285,8 @@ def customer_update_profile():
 
     if "phone" in payload:
         phone = str(payload.get("phone") or "").strip()
-        digits = _digits_only(phone)
-        if len(digits) < 8 or len(digits) > 15:
-            return jsonify({"error": "Please enter a valid phone number (8 to 15 digits).", "field": "phone"}), 400
+        if not is_valid_cambodia_phone(phone):
+            return jsonify({"error": CAMBODIA_PHONE_ERROR, "field": "phone"}), 400
         customer.phone = phone[:40]
 
     if "telegram" in payload:

@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { KhqrPayload, Order } from "@/types";
 import { downloadInvoice } from "@/lib/downloadInvoice";
-import { toKhr } from "@/lib/cambodiaLocations";
+import { formatCambodiaSubLocation, toKhr } from "@/lib/cambodiaLocations";
 import OrderStepper from "@/components/OrderStepper";
 import KhqrPaymentPanel from "@/components/KhqrPaymentPanel";
 
@@ -121,6 +121,12 @@ export default function InvoiceClient({
             label: "Paid via Card",
             color: "bg-forest/10 text-forest border-forest/30",
           };
+
+  const subLocation = formatCambodiaSubLocation(
+    order.customer.cityProvince,
+    order.customer.sangkatCommune,
+    order.customer.khanDistrict
+  );
 
   const isCancelled = order.status === "cancelled";
   const isExpired = order.paymentStatus === "expired";
@@ -287,13 +293,8 @@ export default function InvoiceClient({
             <p className="text-xs text-ink-soft mt-1 leading-relaxed">
               {order.customer.streetAddress || order.customer.address}
             </p>
-            {order.customer.sangkatCommune && (
-              <p className="text-xs text-ink-soft">
-                Sangkat {order.customer.sangkatCommune}
-                {order.customer.khanDistrict
-                  ? `, Khan ${order.customer.khanDistrict}`
-                  : ""}
-              </p>
+            {subLocation && (
+              <p className="text-xs text-ink-soft">{subLocation}</p>
             )}
             <p className="text-xs text-ink-soft">
               {order.customer.cityProvince || "Phnom Penh"}, Cambodia

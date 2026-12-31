@@ -268,6 +268,14 @@ export type KhqrVerifyResponse = {
   order: Order;
 };
 
+export type CheckoutConfig = {
+  allowDemoCard: boolean;
+  allowDemoAutofill: boolean;
+  khqrMode: "demo" | "live";
+  allowDemoConfirm: boolean;
+  supportedKhqrCurrencies: Array<"USD" | "KHR">;
+};
+
 export type AdminProductPayload = {
   name?: string;
   title?: string;

@@ -36,8 +36,10 @@ def _base_customer(**overrides) -> dict:
 
 def test_pricing_rules_match_unified_cambodia_rates():
     assert calculate_shipping(Decimal("29.99"), "phnom_penh_express", "Phnom Penh") == Decimal("1.50")
+    assert calculate_shipping(Decimal("29.99"), "phnom_penh_express", "phnom penh") == Decimal("1.50")
+    assert calculate_shipping(Decimal("29.99"), "phnom_penh_express", "PHNOM PENH") == Decimal("1.50")
     assert calculate_shipping(Decimal("30.00"), "phnom_penh_express", "Phnom Penh") == Decimal("0.00")
-    assert calculate_shipping(Decimal("29.99"), "phnom_penh_standard", "Phnom Penh") == Decimal("1.00")
+    assert calculate_shipping(Decimal("29.99"), "phnom_penh_standard", "phnom penh") == Decimal("1.00")
     assert calculate_shipping(Decimal("30.00"), "phnom_penh_standard", "Phnom Penh") == Decimal("0.00")
     assert calculate_shipping(Decimal("120.00"), "provincial", "Phnom Penh") == Decimal("2.50")
     assert calculate_shipping(Decimal("120.00"), "phnom_penh_express", "Siem Reap") == Decimal("2.50")
@@ -614,3 +616,221 @@ def test_order_lookup_requires_matching_order_code_and_contact(app, client, monk
     )
     assert ok_lower_code.status_code == 200
     assert ok_lower_code.get_json()["order"]["id"] == order_code
+
+
+def test_order_case_insensitive_phnom_penh_and_customer_field_bounds(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    low_item = Product(
+        title="Canvas Patch",
+        slug="canvas-patch",
+        description="Under free shipping threshold.",
+        price=Decimal("10.00"),
+        stock=5,
+        image_url="/patch.webp",
+        status="active",
+    )
+    db.session.add(low_item)
+    db.session.commit()
+
+    missing_khan = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(cityProvince="phnom penh", khanDistrict=""),
+            "items": [{"productId": low_item.id, "quantity": 1}],
+        },
+    )
+    assert missing_khan.status_code == 400
+    assert missing_khan.get_json()["field"] == "khanDistrict"
+
+    ok_pp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(
+                cityProvince="phnom penh",
+                khanDistrict="Daun Penh",
+                shippingMethod="phnom_penh_express",
+            ),
+            "items": [{"productId": low_item.id, "quantity": 1}],
+        },
+    )
+    assert ok_pp.status_code == 201
+    order = ok_pp.get_json()["order"]
+    assert order["shippingCost"] == 1.5
+    assert order["customer"]["cityProvince"] == "Phnom Penh"
+
+    empty_city = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(cityProvince=""),
+            "items": [{"productId": low_item.id, "quantity": 1}],
+        },
+    )
+    assert empty_city.status_code == 400
+    assert empty_city.get_json()["field"] == "cityProvince"
+
+    short_city = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(cityProvince="A"),
+            "items": [{"productId": low_item.id, "quantity": 1}],
+        },
+    )
+    assert short_city.status_code == 400
+    assert short_city.get_json()["field"] == "cityProvince"
+
+    bad_telegram = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(telegram="bad handle!"),
+            "items": [{"productId": low_item.id, "quantity": 1}],
+        },
+    )
+    assert bad_telegram.status_code == 400
+    assert bad_telegram.get_json()["field"] == "telegram"
+
+    long_notes = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(orderNotes="x" * 501),
+            "items": [{"productId": low_item.id, "quantity": 1}],
+        },
+    )
+    assert long_notes.status_code == 400
+    assert long_notes.get_json()["field"] == "orderNotes"
+
+
+def test_zero_dollar_khqr_and_provider_error_return_400_and_rollback_stock(
+    app, client, monkeypatch
+):
+    from app.services import orders as orders_service
+
+    _seed(monkeypatch)
+    free_item = Product(
+        title="Complimentary Tote",
+        slug="complimentary-tote",
+        description="Zero dollar promotional item.",
+        price=Decimal("0.00"),
+        stock=5,
+        image_url="/tote.webp",
+        status="active",
+    )
+    db.session.add(free_item)
+    db.session.commit()
+
+    monkeypatch.setattr(
+        orders_service,
+        "calculate_totals",
+        lambda subtotal, shipping_method, city_province: {
+            "subtotal": Decimal("0.00"),
+            "shipping_cost": Decimal("0.00"),
+            "tax": Decimal("0.00"),
+            "total": Decimal("0.00"),
+            "total_khr": 0,
+        },
+    )
+    zero_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(paymentMethod="khqr"),
+            "items": [{"productId": free_item.id, "quantity": 1}],
+        },
+    )
+    assert zero_resp.status_code == 400
+    assert zero_resp.get_json()["field"] == "paymentMethod"
+    db.session.expire_all()
+    assert db.session.query(Order).count() == 0
+    assert db.session.get(Product, free_item.id).stock == 5
+
+    # Restore normal totals and verify KHQR provider ValueError returns 400 with rollback.
+    from app.services import pricing as pricing_service
+
+    monkeypatch.setattr(orders_service, "calculate_totals", pricing_service.calculate_totals)
+
+    def _boom(**_kwargs):
+        raise ValueError("amount must be greater than zero.")
+
+    monkeypatch.setattr(orders_service, "generate_khqr", _boom)
+    p1_stock = db.session.get(Product, 1).stock
+    err_resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(paymentMethod="khqr"),
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert err_resp.status_code == 400
+    assert err_resp.get_json()["field"] == "paymentMethod"
+    db.session.expire_all()
+    assert db.session.query(Order).count() == 0
+    assert db.session.get(Product, 1).stock == p1_stock
+
+
+def test_khqr_order_supports_khr_currency(app, client, monkeypatch):
+    _seed(monkeypatch)
+    resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(paymentMethod="khqr"),
+            "items": [{"productId": 3, "quantity": 1, "size": "M"}],
+            "currency": "KHR",
+        },
+    )
+    assert resp.status_code == 201
+    body = resp.get_json()
+    assert body["khqr"]["currency"] == "KHR"
+    assert body["khqr"]["amount"] == body["order"]["totalKhr"]
+
+
+def test_order_lookup_matches_normalized_cambodia_phone_formats(
+    app, client, monkeypatch
+):
+    _seed(monkeypatch)
+    created = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(email="norm@example.com", phone="012 555 666"),
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert created.status_code == 201
+    order_code = created.get_json()["order"]["id"]
+
+    for variant in ("+855 12 555 666", "85512555666", "+855 012 555 666", "012555666"):
+        resp = client.post(
+            "/api/orders/lookup",
+            json={"orderCode": order_code, "contact": variant},
+        )
+        assert resp.status_code == 200, f"Failed for {variant}"
+        assert resp.get_json()["order"]["id"] == order_code
+
+
+def test_checkout_config_reflects_demo_and_production_flags(app, client):
+    app.config["ALLOW_DEMO_CARD_PAYMENT"] = False
+    app.config["KHQR_ALLOW_DEMO_CONFIRM"] = False
+    app.config["BAKONG_API_TOKEN"] = "live-token"
+
+    prod_resp = client.get("/api/checkout/config")
+    assert prod_resp.status_code == 200
+    assert prod_resp.get_json() == {
+        "allowDemoCard": False,
+        "allowDemoAutofill": False,
+        "khqrMode": "live",
+        "allowDemoConfirm": False,
+        "supportedKhqrCurrencies": ["USD", "KHR"],
+    }
+
+    app.config["ALLOW_DEMO_CARD_PAYMENT"] = True
+    app.config["KHQR_ALLOW_DEMO_CONFIRM"] = True
+    app.config["BAKONG_API_TOKEN"] = ""
+
+    dev_resp = client.get("/api/checkout/config")
+    assert dev_resp.status_code == 200
+    assert dev_resp.get_json() == {
+        "allowDemoCard": True,
+        "allowDemoAutofill": True,
+        "khqrMode": "demo",
+        "allowDemoConfirm": True,
+        "supportedKhqrCurrencies": ["USD", "KHR"],
+    }

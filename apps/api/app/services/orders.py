@@ -6,9 +6,16 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import Customer, Order, OrderItem, Payment, Product, ProductSize
 from app.services.khqr import generate_khqr
-from app.services.pricing import VALID_SHIPPING_METHODS, calculate_totals
+from app.services.phone import CAMBODIA_PHONE_ERROR, is_valid_cambodia_phone
+from app.services.pricing import (
+    VALID_SHIPPING_METHODS,
+    calculate_totals,
+    is_phnom_penh,
+)
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+TELEGRAM_PATTERN = re.compile(r"^@?[A-Za-z0-9_]{3,64}$")
+MAX_ORDER_NOTES_LENGTH = 500
 VALID_PAYMENT_METHODS = ("khqr", "cod", "card")
 VALID_ORDER_STATUSES = (
     "pending_payment",
@@ -178,19 +185,48 @@ def _validate_customer_payload(raw_customer: dict | None) -> dict:
         raise OrderValidationError("A valid email address is required.", field="email")
 
     phone = str(raw_customer.get("phone") or "").strip()
-    phone_digits = re.sub(r"\D", "", phone)
-    if not (8 <= len(phone_digits) <= 12):
-        raise OrderValidationError(
-            "A valid phone number (8 to 12 digits) is required.", field="phone"
-        )
+    if not is_valid_cambodia_phone(phone):
+        raise OrderValidationError(CAMBODIA_PHONE_ERROR, field="phone")
 
     telegram = str(raw_customer.get("telegram") or "").strip() or None
-    city_province = str(raw_customer.get("cityProvince") or "Phnom Penh").strip() or "Phnom Penh"
+    if telegram and (len(telegram) > 80 or not TELEGRAM_PATTERN.match(telegram)):
+        raise OrderValidationError(
+            "Enter a valid Telegram username (3 to 64 letters, numbers, or underscores).",
+            field="telegram",
+        )
+
+    if "cityProvince" in raw_customer and raw_customer.get("cityProvince") is not None:
+        raw_city = str(raw_customer.get("cityProvince")).strip()
+        if len(raw_city) < 2:
+            raise OrderValidationError(
+                "Please select or enter your City / Province.",
+                field="cityProvince",
+            )
+        if len(raw_city) > 80:
+            raise OrderValidationError(
+                "City / Province must be 80 characters or fewer.",
+                field="cityProvince",
+            )
+        city_province = "Phnom Penh" if is_phnom_penh(raw_city) else raw_city
+    else:
+        city_province = "Phnom Penh"
+
     khan_district = str(raw_customer.get("khanDistrict") or "").strip() or None
+    if khan_district and len(khan_district) > 120:
+        raise OrderValidationError(
+            "Khan / District must be 120 characters or fewer.",
+            field="khanDistrict",
+        )
+
     sangkat_commune = str(raw_customer.get("sangkatCommune") or "").strip() or None
     street_address = str(raw_customer.get("streetAddress") or "").strip()
     landmark = str(raw_customer.get("landmark") or "").strip() or None
     order_notes = str(raw_customer.get("orderNotes") or "").strip() or None
+    if order_notes and len(order_notes) > MAX_ORDER_NOTES_LENGTH:
+        raise OrderValidationError(
+            f"Delivery notes must be {MAX_ORDER_NOTES_LENGTH} characters or fewer.",
+            field="orderNotes",
+        )
 
     explicit_address = str(raw_customer.get("address") or "").strip()
     # Validate street/address before appending city and country fallback parts.
@@ -201,7 +237,7 @@ def _validate_customer_payload(raw_customer: dict | None) -> dict:
             field="streetAddress",
         )
 
-    if city_province == "Phnom Penh" and (not khan_district or len(khan_district) < 2):
+    if is_phnom_penh(city_province) and (not khan_district or len(khan_district) < 2):
         raise OrderValidationError(
             "Please select your Khan / District in Phnom Penh.",
             field="khanDistrict",
@@ -216,7 +252,7 @@ def _validate_customer_payload(raw_customer: dict | None) -> dict:
     shipping_method = str(raw_customer.get("shippingMethod") or "phnom_penh_express").strip().lower()
     if shipping_method not in VALID_SHIPPING_METHODS:
         shipping_method = "phnom_penh_express"
-    if city_province != "Phnom Penh":
+    if not is_phnom_penh(city_province):
         shipping_method = "provincial"
 
     payment_method = str(raw_customer.get("paymentMethod") or "khqr").strip().lower()
@@ -521,14 +557,29 @@ def create_order(
     expires_at = None
     if payment_method == "khqr":
         khqr_amount = totals["total_khr"] if currency == "KHR" else totals["total"]
-        generated = generate_khqr(
-            bakong_account_id=config.get("BAKONG_ACCOUNT_ID", "clothes_shop@aclb"),
-            merchant_name=config.get("BAKONG_MERCHANT_NAME", "ClothesDev"),
-            merchant_city=config.get("BAKONG_MERCHANT_CITY", "Phnom Penh"),
-            amount=khqr_amount,
-            currency=currency,
-            bill_number=order_code,
-        )
+        if totals["total"] <= Decimal("0.00") or khqr_amount <= 0:
+            db.session.rollback()
+            raise OrderValidationError(
+                "KHQR payment requires an order total greater than $0.00. Choose Cash on Delivery for free orders.",
+                status_code=400,
+                field="paymentMethod",
+            )
+        try:
+            generated = generate_khqr(
+                bakong_account_id=config.get("BAKONG_ACCOUNT_ID", "clothes_shop@aclb"),
+                merchant_name=config.get("BAKONG_MERCHANT_NAME", "ClothesDev"),
+                merchant_city=config.get("BAKONG_MERCHANT_CITY", "Phnom Penh"),
+                amount=khqr_amount,
+                currency=currency,
+                bill_number=order_code,
+            )
+        except Exception as exc:
+            db.session.rollback()
+            raise OrderValidationError(
+                f"Unable to generate KHQR payment code: {exc}",
+                status_code=400,
+                field="paymentMethod",
+            ) from exc
         khqr_payload = generated["qr_string"]
         khqr_md5 = generated["md5"]
         expires_at = now + timedelta(minutes=int(config.get("KHQR_EXPIRY_MINUTES", 30)))
