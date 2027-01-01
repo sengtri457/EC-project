@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import AdminPagination from "@/components/admin/AdminPagination";
+import { useAdminAlerts } from "@/context/AdminAlertsContext";
 import { adminGetOrders } from "@/lib/api";
 import { KHR_RATE } from "@/lib/pricing";
 import type { AdminOrdersResponse, CanonicalOrderStatus } from "@/types";
@@ -41,6 +42,7 @@ function formatOrderDate(value?: string | null): string {
 }
 
 export default function AdminOrdersPage() {
+  const { orderEventVersion } = useAdminAlerts();
   const [data, setData] = useState<AdminOrdersResponse | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -48,24 +50,37 @@ export default function AdminOrdersPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  const loadOrders = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setData(
-        await adminGetOrders({
+  const latestLoadRef = useRef(0);
+  const handledEventRef = useRef(orderEventVersion);
+
+  const loadOrders = useCallback(
+    async ({ silent = false } = {}) => {
+      // Results for filters that have since changed are dropped.
+      const loadId = silent ? latestLoadRef.current : ++latestLoadRef.current;
+      const isCurrent = () => loadId === latestLoadRef.current;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const result = await adminGetOrders({
           q: searchQuery.trim() || undefined,
           status: statusFilter !== "all" ? statusFilter : undefined,
           page,
           perPage: ORDERS_PER_PAGE,
-        })
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load orders.");
-    } finally {
-      setLoading(false);
-    }
-  }, [searchQuery, statusFilter, page]);
+        });
+        if (!isCurrent()) return;
+        setData(result);
+        setError(null);
+      } catch (err) {
+        if (silent || !isCurrent()) return;
+        setError(err instanceof Error ? err.message : "Failed to load orders.");
+      } finally {
+        if (!silent && isCurrent()) setLoading(false);
+      }
+    },
+    [searchQuery, statusFilter, page]
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -73,6 +88,12 @@ export default function AdminOrdersPage() {
     }, 150);
     return () => clearTimeout(timer);
   }, [loadOrders]);
+
+  useEffect(() => {
+    if (handledEventRef.current === orderEventVersion) return;
+    handledEventRef.current = orderEventVersion;
+    void loadOrders({ silent: true });
+  }, [orderEventVersion, loadOrders]);
 
   const orders = data?.orders ?? [];
   const summary = loading ? undefined : data?.summary;
@@ -188,7 +209,7 @@ export default function AdminOrdersPage() {
           <p className="mt-2 text-sm text-ink-soft">{error}</p>
           <button
             type="button"
-            onClick={loadOrders}
+            onClick={() => void loadOrders()}
             className="type-label mt-4 px-5 py-2.5 bg-ink text-paper text-xs tracking-wider hover:bg-terracotta transition-colors cursor-pointer"
           >
             Try Again

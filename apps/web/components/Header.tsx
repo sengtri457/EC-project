@@ -278,7 +278,7 @@ export default function Header() {
         )}
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Left: Mobile Hamburger & Brand */}
-          <div className="flex items-center gap-4 lg:gap-8">
+          <div className="flex items-center gap-2 sm:gap-4 lg:gap-8">
             {/* Mobile Hamburger Toggle */}
             <button
               onClick={() => setIsMobileMenuOpen(true)}
@@ -306,7 +306,7 @@ export default function Header() {
               href="/"
               className="flex items-center gap-2.5 text-ink transition-opacity hover:opacity-85"
             >
-              <div className="relative h-7 w-9 shrink-0">
+              <div className="relative hidden h-7 w-9 shrink-0 min-[400px]:block">
                 <Image
                   src="/images/logoDevs.png"
                   alt="ClothesDev Logo"
@@ -316,7 +316,7 @@ export default function Header() {
                   priority
                 />
               </div>
-              <span className="type-display text-2xl font-semibold tracking-tight">
+              <span className="type-display text-lg sm:text-2xl font-semibold tracking-tight">
                 ClothesDev
               </span>
             </Link>

@@ -22,6 +22,11 @@ export function mergeIncomingAlerts(
     .slice(0, maxItems);
 }
 
+export const ALERT_EVENT_CLASSES: Record<AdminAlertEventType, string> = {
+  order_created: "border-terracotta/40 bg-terracotta/10 text-terracotta-dark",
+  payment_confirmed: "border-sage/40 bg-sage/10 text-sage",
+};
+
 export function getAlertEventLabel(eventType: AdminAlertEventType): string {
   return eventType === "payment_confirmed" ? "Payment Confirmed" : "New Order";
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useAdminAlerts } from "@/context/AdminAlertsContext";
 import { ApiError, adminGetOrder, adminUpdateOrderStatus } from "@/lib/api";
 import { KHR_RATE } from "@/lib/pricing";
 import type { CanonicalOrderStatus, Order } from "@/types";
@@ -51,6 +52,7 @@ export default function AdminOrderDetailPage() {
   const params = useParams<{ id: string }>();
   const orderCode = decodeURIComponent(params.id || "");
 
+  const { orderEventVersion, lastEventOrderCode } = useAdminAlerts();
   const [order, setOrder] = useState<Order | null>(null);
   const [selectedStatus, setSelectedStatus] =
     useState<CanonicalOrderStatus>("pending_payment");
@@ -117,6 +119,29 @@ export default function AdminOrderDetailPage() {
       cancelled = true;
     };
   }, [orderCode]);
+
+  useEffect(() => {
+    if (!orderCode || orderEventVersion === 0) return;
+    if (lastEventOrderCode && lastEventOrderCode !== orderCode) return;
+    let cancelled = false;
+    adminGetOrder(orderCode)
+      .then((data) => {
+        if (cancelled) return;
+        const current = (data.status ||
+          "pending_payment") as CanonicalOrderStatus;
+        setOrder(data);
+        // Keep a status the admin already picked if it is still a valid next step.
+        setSelectedStatus((picked) =>
+          ALLOWED_TRANSITIONS[current]?.includes(picked) ? picked : current
+        );
+      })
+      .catch(() => {
+        // Keep showing the current order if a background refresh fails.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orderCode, orderEventVersion, lastEventOrderCode]);
 
   const handleUpdateStatus = async () => {
     if (!order) return;
