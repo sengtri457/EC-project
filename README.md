@@ -35,7 +35,7 @@ Browser requests hit Next.js on `http://localhost:3000`. Next.js Server Componen
 
 ### Database Schema (3NF)
 
-PostgreSQL manages 9 normalized application tables via SQLAlchemy 2 and Alembic (`apps/api/migrations/`): `admin_users`, `categories` (self-referencing hierarchy), `capsules`, `products`, `product_sizes`, `customers`, `orders`, `order_items` (with snapshot fields so product deletes preserve order history), and `payments`. See [docs/DATABASE_ERD.md](docs/DATABASE_ERD.md) for the full ERD and constraint details.
+PostgreSQL manages 11 normalized application tables via SQLAlchemy 2 and Alembic (`apps/api/migrations/`): `admin_users`, `categories` (self-referencing hierarchy), `capsules`, `products`, `product_sizes`, `customers`, `orders`, `order_items` (with snapshot fields so product deletes preserve order history), `payments`, `admin_alerts`, and `newsletter_subscribers`. See [docs/DATABASE_ERD.md](docs/DATABASE_ERD.md) for the full ERD and constraint details.
 
 ## Tech Stack
 
@@ -51,9 +51,9 @@ EC-project/
 ├── apps/
 │   ├── api/
 │   │   ├── app/
-│   │   │   ├── models/          # SQLAlchemy 3NF models (admin, capsule, category, customer, order, payment, product)
-│   │   │   ├── routes/          # health, products, orders, admin_auth, admin_products, admin_orders
-│   │   │   ├── services/        # khqr.py, orders.py, pricing.py
+│   │   │   ├── models/          # SQLAlchemy 3NF models (admin, admin_alert, capsule, category, customer, newsletter, order, payment, product)
+│   │   │   ├── routes/          # health, products, orders, newsletter, customer_auth, admin_auth, admin_products, admin_orders, admin_alerts
+│   │   │   ├── services/        # khqr.py, notifications.py, orders.py, pagination.py, phone.py, pricing.py
 │   │   │   ├── config.py        # Environment-backed Flask configuration
 │   │   │   ├── extensions.py    # db, migrate, cors singletons
 │   │   │   ├── seed.py          # Idempotent `flask seed` CLI command
@@ -67,7 +67,7 @@ EC-project/
 │   └── web/
 │       ├── app/                 # App Router pages (storefront + /admin portal)
 │       ├── components/          # Storefront UI, KhqrPaymentPanel, ShareButtons, components/admin/*
-│       ├── context/             # CartContext, AuthContext
+│       ├── context/             # CartContext, AuthContext, AdminAlertsContext
 │       ├── lib/                 # api.ts, pricing.ts, validation.ts, invoiceTemplate.ts
 │       ├── types/               # Shared TypeScript contracts
 │       ├── next.config.ts       # /api rewrite proxy, /admin 307 redirect, unoptimized remote images
@@ -130,6 +130,13 @@ Copy-Item apps/api/.env.example apps/api/.env
 | `BAKONG_API_BASE_URL` | `https://api-bakong.nbc.gov.kh` | Bakong Open API base URL for live verification (also accepts `BAKONG_API_URL`) |
 | `BAKONG_API_TOKEN` | _(empty in dev)_ | Bakong developer bearer token that enables live mode (also accepts `BAKONG_ACCESS_TOKEN`) |
 | `KHQR_ALLOW_DEMO_CONFIRM` | `true` | Enables demo confirmation endpoint when no live token is set |
+| `APP_PUBLIC_URL` | `http://localhost:3000` | Public site origin, used for order links in Telegram alerts |
+| `TELEGRAM_BOT_TOKEN` | _(empty)_ | Bot token from `@BotFather` |
+| `TELEGRAM_ADMIN_CHAT_IDS` | _(empty)_ | Comma-separated chat or group IDs that receive order alerts (also accepts `TELEGRAM_ADMIN_CHAT_ID`) |
+| `SUPABASE_URL` | _(empty)_ | Supabase project URL (`https://<ref>.supabase.co`) |
+| `SUPABASE_PUBLISHABLE_KEY` | _(empty)_ | Publishable key (`sb_publishable_...`) sent to signed-in admins (also accepts `SUPABASE_ANON_KEY`) |
+| `SUPABASE_SECRET_KEY` | _(empty)_ | Secret key (`sb_secret_...`), used only by the API server (also accepts `SUPABASE_SERVICE_ROLE_KEY`) |
+| `SUPABASE_ADMIN_ALERTS_TOPIC` | _(derived from `SECRET_KEY`)_ | Optional channel name override. Use a long random value |
 
 #### Optional Frontend Environment Variables (`apps/web/.env.local`)
 
@@ -192,6 +199,34 @@ The backend wraps `bakong-khqr` in `apps/api/app/services/khqr.py` to generate E
 
 - **Demo Mode (default for local dev/grading):** Leave `BAKONG_API_TOKEN` empty and set `KHQR_ALLOW_DEMO_CONFIRM=true`. Checkout displays the generated KHQR code alongside a confirmation button that calls `POST /api/orders/<order_code>/khqr/confirm-demo` to mark the order and payment as `paid`.
 - **Live Mode:** Provide a valid `BAKONG_API_TOKEN`, keep `BAKONG_API_BASE_URL=https://api-bakong.nbc.gov.kh`, and set `KHQR_ALLOW_DEMO_CONFIRM=false`. Checkout polls `POST /api/orders/<order_code>/khqr/verify` until Bakong confirms settlement.
+
+## Admin Order Alerts
+
+Each new order and each confirmed KHQR payment creates one alert in the admin portal. Telegram and Supabase Realtime are both optional. Without Supabase, the portal checks for new alerts every 15 seconds while its tab is visible.
+
+### Telegram
+
+1. Message `@BotFather`, send `/newbot`, and copy the token into `TELEGRAM_BOT_TOKEN`.
+2. Send any message to your new bot, or add it to a private admin group and send a message there.
+3. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy the numeric `chat.id` into `TELEGRAM_ADMIN_CHAT_IDS`. Group IDs start with `-`.
+4. Set `APP_PUBLIC_URL` to your public site address so each message links to its order.
+
+Alerts contain the customer's name and phone number, so use a private chat or group. One group is faster than several chat IDs, because chats are messaged one after another.
+
+### Supabase Realtime
+
+1. In the Supabase dashboard, open the project's API keys.
+2. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` for the Flask API. Never put the secret key in `apps/web` or in a `NEXT_PUBLIC_` variable.
+
+Broadcast messages carry only the alert ID, event, order code, status, and time. The portal loads the rest from Flask through the admin session.
+
+### Apply and check
+
+1. Run the migrations against the target database: `.\.venv\Scripts\flask.exe --app wsgi db upgrade` from `apps/api`.
+2. Confirm that `.\.venv\Scripts\flask.exe --app wsgi db heads` prints `9f4a2e71b3c1 (head)`.
+3. On Vercel, add the same variables to the API project and redeploy.
+4. Sign in to `/admin`, open **Alerts**, and press **Test Telegram**. The panel shows `Live` with Supabase, or `Auto-refresh` without it.
+5. Confirm the table is private: `GET https://<ref>.supabase.co/rest/v1/admin_alerts` with the publishable key as the `apikey` header must return `[]` or a permission error.
 
 ## Available Scripts
 
