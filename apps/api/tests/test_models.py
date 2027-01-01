@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import (
+    AdminAlert,
     AdminUser,
     Capsule,
     Category,
@@ -317,3 +318,91 @@ def test_customer_password_hashing_and_profile_serialization(app):
     assert data["address"]["cityProvince"] == "Phnom Penh"
     assert data["address"]["streetAddress"] == "House #42, St 310"
     assert data["address"]["country"] == "Cambodia"
+
+
+def test_admin_alert_model_and_dedupe_constraint(app):
+    customer = Customer(
+        full_name="Sophea Chan",
+        email="alert-customer@example.com",
+        phone="012345678",
+    )
+    db.session.add(customer)
+    db.session.flush()
+
+    order = Order(
+        order_code="ORD-20261230-ALERT001",
+        tracking_number="TRK-ALERT001",
+        customer_id=customer.id,
+        recipient_name=customer.full_name,
+        recipient_email=customer.email,
+        recipient_phone=customer.phone,
+        shipping_address="Phnom Penh",
+        status="pending_payment",
+        subtotal=Decimal("50.00"),
+        shipping_cost=Decimal("0.00"),
+        tax=Decimal("0.00"),
+        total=Decimal("50.00"),
+        total_khr=205000,
+    )
+    db.session.add(order)
+    db.session.flush()
+
+    first = AdminAlert(
+        order_id=order.id,
+        event_type="order_created",
+        dedupe_key=f"order_created:{order.id}",
+        title="New order ORD-20261230-ALERT001",
+        message="Sophea Chan placed a KHQR order for $50.00.",
+        order_code=order.order_code,
+        order_status=order.status,
+        payment_method="khqr",
+        amount_usd=Decimal("50.00"),
+        amount_khr=205000,
+        customer_name=order.recipient_name,
+    )
+    db.session.add(first)
+    db.session.commit()
+
+    serialized = first.to_dict()
+    assert serialized["id"] == first.id
+    assert serialized["orderCode"] == "ORD-20261230-ALERT001"
+    assert serialized["eventType"] == "order_created"
+    assert serialized["isRead"] is False
+    assert serialized["amountUsd"] == 50.0
+    assert serialized["amountKhr"] == 205000
+    assert serialized["telegramSentAt"] is None
+
+    duplicate = AdminAlert(
+        order_id=order.id,
+        event_type="order_created",
+        dedupe_key=f"order_created:{order.id}",
+        title="Duplicate",
+        message="Duplicate",
+        order_code=order.order_code,
+        order_status=order.status,
+        payment_method="khqr",
+        amount_usd=Decimal("50.00"),
+        amount_khr=205000,
+        customer_name=order.recipient_name,
+    )
+    db.session.add(duplicate)
+    with pytest.raises(IntegrityError):
+        db.session.commit()
+    db.session.rollback()
+
+    bad_event = AdminAlert(
+        order_id=order.id,
+        event_type="invalid_event",
+        dedupe_key=f"invalid:{order.id}",
+        title="Invalid",
+        message="Invalid",
+        order_code=order.order_code,
+        order_status=order.status,
+        amount_usd=Decimal("50.00"),
+        amount_khr=205000,
+        customer_name=order.recipient_name,
+    )
+    db.session.add(bad_event)
+    with pytest.raises(IntegrityError):
+        db.session.commit()
+    db.session.rollback()
