@@ -229,6 +229,7 @@ export type CatalogInitialFilters = {
   audience: Audience;
   department: Department;
   subcategory: Subcategory;
+  capsule: string;
   q: string;
   sort: "featured" | "price-asc" | "price-desc";
 };

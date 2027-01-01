@@ -9,7 +9,6 @@ import {
 } from "@/lib/seo";
 import ClothingRack from "@/components/ClothingRack";
 import PiecesList from "@/components/PiecesList";
-import NewsletterForm from "@/components/NewsletterForm";
 import QuickAddButton from "@/components/QuickAddButton";
 
 export const dynamic = "force-dynamic";
@@ -30,16 +29,44 @@ export default async function Home() {
   const featuredProducts = [...allProducts]
     .sort((a, b) => b.id - a.id)
     .slice(0, 8);
-  const menCount = allProducts.filter(
-    (p) => p.audience === "men" || p.audience === "unisex"
-  ).length;
-  const womenCount = allProducts.filter(
-    (p) => p.audience === "women" || p.audience === "unisex"
-  ).length;
-  const shoesCount = allProducts.filter((p) => p.department === "shoes").length;
-  const accessoriesCount = allProducts.filter(
-    (p) => p.department === "accessories"
-  ).length;
+  const categoryCards = [
+    {
+      href: "/catalog?audience=men",
+      title: "Menswear",
+      description:
+        "Boxy oversized tees, breathable shirts, relaxed trousers, and denim.",
+      cta: "Shop Men",
+      count: allProducts.filter(
+        (p) => p.audience === "men" || p.audience === "unisex"
+      ).length,
+    },
+    {
+      href: "/catalog?audience=women",
+      title: "Womenswear",
+      description:
+        "Washed linen shirts, effortless everyday tops, and relaxed trousers.",
+      cta: "Shop Women",
+      count: allProducts.filter(
+        (p) => p.audience === "women" || p.audience === "unisex"
+      ).length,
+    },
+    {
+      href: "/catalog?dept=shoes",
+      title: "Shoes & Trainers",
+      description:
+        "Lightweight everyday sneakers and versatile low-profile trainers.",
+      cta: "Shop Shoes",
+      count: allProducts.filter((p) => p.department === "shoes").length,
+    },
+    {
+      href: "/catalog?dept=accessories",
+      title: "Accessories",
+      description:
+        "Durable canvas totes, minimal caps, and everyday essentials.",
+      cta: "Shop Accessories",
+      count: allProducts.filter((p) => p.department === "accessories").length,
+    },
+  ].filter((card) => card.count > 0);
 
   return (
     <div className="flex flex-col">
@@ -182,101 +209,31 @@ export default async function Home() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Link
-              href="/catalog?audience=men"
-              className="group border border-border bg-paper p-5 hover:border-ink transition-all shadow-xs flex flex-col justify-between min-h-[190px]"
-            >
-              <div>
-                <span className="text-[10px] font-mono text-ink-soft uppercase tracking-wider block">
-                  Collection
-                </span>
-                <h3 className="type-display text-xl text-ink font-semibold mt-1 group-hover:underline">
-                  Menswear
-                </h3>
-                <p className="text-xs text-ink-soft mt-1.5 leading-relaxed font-mono">
-                  Boxy oversized tees, breathable shirts, relaxed trousers, and
-                  denim.
-                </p>
-              </div>
-              <div className="pt-4 flex items-center justify-between text-xs font-mono border-t border-border/60">
-                <span className="text-ink-soft">{menCount} Styles</span>
-                <span className="text-ink font-semibold group-hover:translate-x-1 transition-transform">
-                  Shop Men &rarr;
-                </span>
-              </div>
-            </Link>
-
-            <Link
-              href="/catalog?audience=women"
-              className="group border border-border bg-paper p-5 hover:border-ink transition-all shadow-xs flex flex-col justify-between min-h-[190px]"
-            >
-              <div>
-                <span className="text-[10px] font-mono text-ink-soft uppercase tracking-wider block">
-                  Collection
-                </span>
-                <h3 className="type-display text-xl text-ink font-semibold mt-1 group-hover:underline">
-                  Womenswear
-                </h3>
-                <p className="text-xs text-ink-soft mt-1.5 leading-relaxed font-mono">
-                  Washed linen shirts, effortless everyday tops, and relaxed
-                  trousers.
-                </p>
-              </div>
-              <div className="pt-4 flex items-center justify-between text-xs font-mono border-t border-border/60">
-                <span className="text-ink-soft">{womenCount} Styles</span>
-                <span className="text-ink font-semibold group-hover:translate-x-1 transition-transform">
-                  Shop Women &rarr;
-                </span>
-              </div>
-            </Link>
-
-            <Link
-              href="/catalog?dept=shoes"
-              className="group border border-border bg-paper p-5 hover:border-ink transition-all shadow-xs flex flex-col justify-between min-h-[190px]"
-            >
-              <div>
-                <span className="text-[10px] font-mono text-ink-soft uppercase tracking-wider block">
-                  Footwear
-                </span>
-                <h3 className="type-display text-xl text-ink font-semibold mt-1 group-hover:underline">
-                  Shoes &amp; Trainers
-                </h3>
-                <p className="text-xs text-ink-soft mt-1.5 leading-relaxed font-mono">
-                  Lightweight everyday sneakers and versatile low-profile
-                  trainers.
-                </p>
-              </div>
-              <div className="pt-4 flex items-center justify-between text-xs font-mono border-t border-border/60">
-                <span className="text-ink-soft">{shoesCount} Styles</span>
-                <span className="text-ink font-semibold group-hover:translate-x-1 transition-transform">
-                  Shop Shoes &rarr;
-                </span>
-              </div>
-            </Link>
-
-            <Link
-              href="/catalog?dept=accessories"
-              className="group border border-border bg-paper p-5 hover:border-ink transition-all shadow-xs flex flex-col justify-between min-h-[190px]"
-            >
-              <div>
-                <span className="text-[10px] font-mono text-ink-soft uppercase tracking-wider block">
-                  Daily Accessories
-                </span>
-                <h3 className="type-display text-xl text-ink font-semibold mt-1 group-hover:underline">
-                  Accessories
-                </h3>
-                <p className="text-xs text-ink-soft mt-1.5 leading-relaxed font-mono">
-                  Durable canvas totes, minimal caps, and everyday essentials.
-                </p>
-              </div>
-              <div className="pt-4 flex items-center justify-between text-xs font-mono border-t border-border/60">
-                <span className="text-ink-soft">{accessoriesCount} Pieces</span>
-                <span className="text-ink font-semibold group-hover:translate-x-1 transition-transform">
-                  Shop Accessories &rarr;
-                </span>
-              </div>
-            </Link>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+            {categoryCards.map((card) => (
+              <Link
+                key={card.href}
+                href={card.href}
+                className="group border border-border bg-paper p-5 hover:border-ink transition-all shadow-xs flex flex-col justify-between min-h-[190px]"
+              >
+                <div>
+                  <h3 className="type-display text-xl text-ink font-semibold group-hover:underline">
+                    {card.title}
+                  </h3>
+                  <p className="text-xs text-ink-soft mt-1.5 leading-relaxed font-mono">
+                    {card.description}
+                  </p>
+                </div>
+                <div className="pt-4 flex items-center justify-between text-xs font-mono border-t border-border/60">
+                  <span className="text-ink-soft">
+                    {card.count} {card.count === 1 ? "Style" : "Styles"}
+                  </span>
+                  <span className="text-ink font-semibold group-hover:translate-x-1 transition-transform">
+                    {card.cta} &rarr;
+                  </span>
+                </div>
+              </Link>
+            ))}
           </div>
         </div>
       </section>
@@ -538,27 +495,6 @@ export default async function Home() {
               <span>&rarr;</span>
             </a>
           </div>
-        </div>
-      </section>
-
-      <section className="bg-canvas py-14 px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-xl border border-border bg-paper p-7 sm:p-8 text-center shadow-xs">
-          <span className="type-label text-[11px] uppercase tracking-widest text-ink-soft">
-            Member Archive
-          </span>
-          <h2 className="type-display text-xl sm:text-2xl font-semibold text-ink mt-1.5">
-            Join the Member Archive
-          </h2>
-          <p className="text-xs font-mono text-ink-soft mt-1.5 max-w-sm mx-auto leading-relaxed">
-            Join our member list for drop previews, restock alerts, and studio
-            announcements in Phnom Penh.
-          </p>
-
-          <NewsletterForm />
-
-          <p className="mt-2.5 text-[10px] font-mono text-ink-soft/70">
-            No spam. You can unsubscribe anytime with one click.
-          </p>
         </div>
       </section>
     </div>

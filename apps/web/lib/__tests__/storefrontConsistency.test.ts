@@ -26,7 +26,6 @@ describe("storefront UX hygiene checks", () => {
 
   it("does not advertise unimplemented WELCOME10 promo code or 10% off promises", () => {
     for (const file of [
-      "components/NewsletterForm.tsx",
       "components/Footer.tsx",
       "app/page.tsx",
     ]) {
@@ -53,6 +52,78 @@ describe("storefront UX hygiene checks", () => {
     const notFound = readWeb("app/not-found.tsx");
     expect(notFound).toContain('href="/catalog"');
     expect(notFound).not.toContain("bg-neutral-950");
+  });
+
+  it("only links navigation and trending searches to seeded products", () => {
+    type SeedProduct = Record<
+      "title" | "description" | "audience" | "department" | "subcategory",
+      string
+    > & { fabric?: string };
+    const { products } = JSON.parse(
+      readWeb("../api/app/seed_data.json")
+    ) as { products: SeedProduct[] };
+    const countMatches = (filters: Record<string, string>) =>
+      products.filter(
+        (p) =>
+          (!filters.audience ||
+            [filters.audience, "unisex"].includes(p.audience)) &&
+          (!filters.dept || p.department === filters.dept) &&
+          (!filters.subcategory || p.subcategory === filters.subcategory) &&
+          (!filters.search ||
+            `${p.title}|${p.description}|${p.fabric ?? ""}`
+              .toLowerCase()
+              .includes(filters.search.toLowerCase()))
+      ).length;
+
+    const header = readWeb("components/Header.tsx");
+    const trending = /TRENDING_SEARCHES = \[([^\]]+)\]/.exec(header)?.[1] ?? "";
+    const terms = [...trending.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(terms.length).toBeGreaterThan(0);
+    for (const search of terms) {
+      expect(countMatches({ search }), search).toBeGreaterThan(0);
+    }
+
+    const headerLinks = [...header.matchAll(/navigateFilter\(\{([^}]*)\}\)/g)].map(
+      (m) =>
+        Object.fromEntries(
+          [...m[1].matchAll(/(\w+):\s*"([^"]+)"/g)].map((pair) => [
+            pair[1],
+            pair[2],
+          ])
+        )
+    );
+    const linkSources = readWeb("components/Footer.tsx") + readWeb("app/sitemap.ts");
+    const hrefLinks = [...linkSources.matchAll(/"\/catalog\?([^"]+)"/g)].map((m) =>
+      Object.fromEntries(new URLSearchParams(m[1]))
+    );
+    expect(headerLinks.length).toBeGreaterThan(5);
+    expect(hrefLinks.length).toBeGreaterThan(2);
+    for (const filters of [...headerLinks, ...hrefLinks]) {
+      expect(countMatches(filters), JSON.stringify(filters)).toBeGreaterThan(0);
+    }
+
+    expect(header.slice(header.indexOf("{isMobileMenuOpen && ("))).toContain(
+      'href="/catalog"'
+    );
+  });
+
+  it("posts the single footer newsletter form to the API", () => {
+    expect(
+      existsSync(resolve(process.cwd(), "components/NewsletterForm.tsx"))
+    ).toBe(false);
+    expect(readWeb("components/Footer.tsx")).toContain("subscribeToNewsletter");
+  });
+
+  it("uses one contact email everywhere", () => {
+    for (const file of [
+      "components/Header.tsx",
+      "components/Footer.tsx",
+      "lib/invoiceTemplate.ts",
+    ]) {
+      const content = readWeb(file);
+      expect(content).toContain("CONTACT_EMAIL");
+      expect(content).not.toMatch(/@clothes(brand|-shop)\.com/);
+    }
   });
 
   it("removes legacy mock data and local orders modules", () => {

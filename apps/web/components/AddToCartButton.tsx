@@ -18,6 +18,7 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
   const [quantity, setQuantity] = useState(1);
   const [showStickyBar, setShowStickyBar] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const sizeGroupRef = useRef<HTMLDivElement>(null);
   const { addItem, items } = useCart();
 
   useEffect(() => {
@@ -37,7 +38,8 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
 
   const getSizeStock = (sizeLabel: string): number => {
     if (product.sizeStock && sizeLabel in product.sizeStock) {
-      return Math.max(0, Number(product.sizeStock[sizeLabel] ?? 0));
+      const sizeStock = Number(product.sizeStock[sizeLabel] ?? 0);
+      return Math.max(0, Math.min(sizeStock, product.stock));
     }
     return product.stock;
   };
@@ -84,6 +86,21 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
     setQuantity(1);
   };
 
+  const scrollToSizes = () => {
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    sizeGroupRef.current?.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "center",
+    });
+    sizeGroupRef.current
+      ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+      ?.focus({ preventScroll: true });
+  };
+
+  const sendsToSizes = needsSizeSelection && !isOutOfStock;
+
   const ctaLabel = needsSizeSelection
     ? "Select a Size"
     : isOutOfStock || remainingStock <= 0
@@ -117,6 +134,7 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
             )}
           </div>
           <div
+            ref={sizeGroupRef}
             role="radiogroup"
             aria-label="Select size"
             className="flex flex-wrap gap-2"
@@ -237,8 +255,8 @@ export default function AddToCartButton({ product }: AddToCartButtonProps) {
             </div>
             <button
               type="button"
-              onClick={handleAddToCart}
-              disabled={!canAdd}
+              onClick={sendsToSizes ? scrollToSizes : handleAddToCart}
+              disabled={!sendsToSizes && !canAdd}
               className="type-label h-11 px-5 bg-ink text-paper text-xs uppercase tracking-wider font-semibold shadow-sm hover:bg-ink-soft active:scale-95 transition-all flex items-center gap-1.5 shrink-0 cursor-pointer disabled:bg-ink/40 disabled:cursor-not-allowed"
             >
               <span>{ctaLabel}</span>

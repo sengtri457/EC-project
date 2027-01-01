@@ -1,5 +1,6 @@
 import { Order } from "@/types";
 import { formatCambodiaSubLocation, toKhr } from "./cambodiaLocations";
+import { CONTACT_EMAIL } from "./seo";
 
 function escapeHtml(str: string): string {
   return str
@@ -12,7 +13,7 @@ function escapeHtml(str: string): string {
 
 export function buildInvoiceHtml(order: Order): string {
   const safeName = escapeHtml(order.customer.name);
-  const safeEmail = escapeHtml(order.customer.email || "customer@clothes-shop.com");
+  const safeEmail = escapeHtml(order.customer.email || "Email not provided");
   const safePhone = escapeHtml(order.customer.phone);
   const safeTelegram = order.customer.telegram ? escapeHtml(order.customer.telegram) : "";
   const safeOrderId = escapeHtml(order.id);
@@ -421,7 +422,7 @@ export function buildInvoiceHtml(order: Order): string {
           Customer Service Support
         </div>
         <div style="font-size: 11px; color: #555; margin-top: 3px;">
-          Telephone: 012 345 678 &bull; Telegram: @clothescambodia
+          Telephone: 012 345 678 &bull; Telegram: @clothescambodia &bull; ${CONTACT_EMAIL}
         </div>
         <div style="font-size: 11px; color: #777; margin-top: 2px;">
           Show this digital slip to the courier upon doorstep receipt.

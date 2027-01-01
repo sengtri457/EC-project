@@ -64,13 +64,14 @@ function parseCatalogParams(
       ? (rawDept as Department)
       : "all",
     subcategory: (rawSub || "all") as Subcategory,
+    capsule: rawCapsule || "all",
     q: rawQuery,
     sort: VALID_SORTS.includes(rawSort as CatalogInitialFilters["sort"])
       ? (rawSort as CatalogInitialFilters["sort"])
       : "featured",
   };
 
-  return { initialFilters, rawCapsule };
+  return initialFilters;
 }
 
 export async function generateMetadata({
@@ -78,7 +79,7 @@ export async function generateMetadata({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<Metadata> {
-  const { initialFilters } = parseCatalogParams(await searchParams);
+  const initialFilters = parseCatalogParams(await searchParams);
 
   const canonicalParams = new URLSearchParams();
   if (initialFilters.audience !== "all") {
@@ -157,7 +158,7 @@ export default async function CatalogPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { initialFilters, rawCapsule } = parseCatalogParams(await searchParams);
+  const initialFilters = parseCatalogParams(await searchParams);
 
   const products = await serverGetProducts({
     q: initialFilters.q || undefined,
@@ -171,7 +172,8 @@ export default async function CatalogPage({
       initialFilters.subcategory !== "all"
         ? initialFilters.subcategory
         : undefined,
-    capsule: rawCapsule && rawCapsule !== "all" ? rawCapsule : undefined,
+    capsule:
+      initialFilters.capsule !== "all" ? initialFilters.capsule : undefined,
     sort: initialFilters.sort,
   });
 
