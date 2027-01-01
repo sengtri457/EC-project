@@ -14,9 +14,16 @@ import {
   PHNOM_PENH_KHANS,
   toKhr,
 } from "@/lib/cambodiaLocations";
-import { CAMBODIA_PHONE_ERROR, isValidCambodiaPhone } from "@/lib/validation";
+import {
+  CAMBODIA_PHONE_ERROR,
+  TELEGRAM_ERROR,
+  getNewPasswordError,
+  isValidCambodiaPhone,
+  isValidTelegram,
+} from "@/lib/validation";
 import { downloadInvoice } from "@/lib/downloadInvoice";
 import { useAuth } from "@/context/AuthContext";
+import { FieldError, fieldErrorProps } from "@/components/FieldError";
 import type {
   CustomerOrdersSummary,
   CustomerProfilePayload,
@@ -25,6 +32,16 @@ import type {
 } from "@/types";
 
 type AccountTab = "orders" | "profile";
+
+type ProfileFieldErrors = Partial<
+  Record<"name" | "phone" | "telegram" | "streetAddress", string>
+>;
+type PasswordFieldErrors = Partial<
+  Record<"currentPassword" | "newPassword" | "confirmPassword", string>
+>;
+
+const INPUT_CLASS =
+  "min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/20 aria-invalid:border-ctrl-red";
 
 const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "all", label: "All" },
@@ -86,57 +103,94 @@ function ProfileAddressForm({
   );
   const [landmark, setLandmark] = useState(user.address?.landmark || "");
   const [profileSaving, setProfileSaving] = useState(false);
+  const [addressTouched, setAddressTouched] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<ProfileFieldErrors>({});
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
+
+  const clearFieldError = (field: keyof ProfileFieldErrors) =>
+    setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileError(null);
     setProfileSuccess(null);
 
+    const cleanTelegram = profileTelegram.trim();
+    const cleanStreet = streetAddress.trim();
+    const errors: ProfileFieldErrors = {};
     if (profileName.trim().length < 2) {
-      setProfileError("Full name must be at least 2 characters.");
-      return;
+      errors.name = "Full name must be at least 2 characters.";
     }
     if (!isValidCambodiaPhone(profilePhone)) {
-      setProfileError(CAMBODIA_PHONE_ERROR);
-      return;
+      errors.phone = CAMBODIA_PHONE_ERROR;
     }
-    if (
-      streetAddress.trim() &&
-      cityProvince === "Phnom Penh" &&
-      !khanDistrict.trim()
-    ) {
-      setProfileError("Please select your Khan / District in Phnom Penh.");
+    if (cleanTelegram && !isValidTelegram(cleanTelegram)) {
+      errors.telegram = TELEGRAM_ERROR;
+    }
+    if (cleanStreet && cleanStreet.length < 3) {
+      errors.streetAddress = "Street address must be at least 3 characters.";
+    }
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setProfileError("Fix the highlighted fields, then save again.");
       return;
     }
 
-    const hasAddressInput = Boolean(
-      streetAddress.trim() || sangkatCommune.trim() || landmark.trim()
-    );
+    // Omitting address leaves the saved one unchanged; only Clear Saved Address sends null.
+    const savesAddress = Boolean(user.address) || addressTouched;
 
     setProfileSaving(true);
     try {
       await onSave({
         name: profileName.trim(),
         phone: profilePhone.trim(),
-        telegram: profileTelegram.trim(),
-        address: hasAddressInput
-          ? {
-              cityProvince,
-              khanDistrict: khanDistrict.trim(),
-              sangkatCommune: sangkatCommune.trim(),
-              streetAddress: streetAddress.trim(),
-              landmark: landmark.trim(),
-            }
-          : null,
+        telegram: cleanTelegram,
+        ...(savesAddress && {
+          address: {
+            cityProvince,
+            khanDistrict: khanDistrict.trim(),
+            sangkatCommune: sangkatCommune.trim(),
+            streetAddress: cleanStreet,
+            landmark: landmark.trim(),
+          },
+        }),
       });
-      setProfileSuccess("Profile and delivery address saved.");
+      setProfileSuccess(
+        savesAddress ? "Profile and delivery address saved." : "Profile saved."
+      );
     } catch (err) {
       setProfileError(
         err instanceof ApiError
           ? err.message
           : "Unable to save profile changes. Please try again."
+      );
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleClearAddress = async () => {
+    setProfileError(null);
+    setProfileSuccess(null);
+    setProfileSaving(true);
+    try {
+      await onSave({ address: null });
+      setCityProvince("Phnom Penh");
+      setKhanDistrict(PHNOM_PENH_KHANS[0]);
+      setSangkatCommune("");
+      setStreetAddress("");
+      setLandmark("");
+      clearFieldError("streetAddress");
+      setAddressTouched(false);
+      setConfirmClear(false);
+      setProfileSuccess("Saved address cleared.");
+    } catch (err) {
+      setProfileError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to clear your saved address. Please try again."
       );
     } finally {
       setProfileSaving(false);
@@ -188,9 +242,14 @@ function ProfileAddressForm({
             id="profile-name"
             type="text"
             value={profileName}
-            onChange={(e) => setProfileName(e.target.value)}
-            className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+            onChange={(e) => {
+              setProfileName(e.target.value);
+              clearFieldError("name");
+            }}
+            {...fieldErrorProps("profile-name-error", fieldErrors.name)}
+            className={INPUT_CLASS}
           />
+          <FieldError id="profile-name-error" message={fieldErrors.name} />
         </div>
 
         <div>
@@ -204,9 +263,14 @@ function ProfileAddressForm({
             id="profile-phone"
             type="tel"
             value={profilePhone}
-            onChange={(e) => setProfilePhone(e.target.value)}
-            className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+            onChange={(e) => {
+              setProfilePhone(e.target.value);
+              clearFieldError("phone");
+            }}
+            {...fieldErrorProps("profile-phone-error", fieldErrors.phone)}
+            className={INPUT_CLASS}
           />
+          <FieldError id="profile-phone-error" message={fieldErrors.phone} />
         </div>
       </div>
 
@@ -221,137 +285,189 @@ function ProfileAddressForm({
           id="profile-telegram"
           type="text"
           value={profileTelegram}
-          onChange={(e) => setProfileTelegram(e.target.value)}
+          onChange={(e) => {
+            setProfileTelegram(e.target.value);
+            clearFieldError("telegram");
+          }}
+          {...fieldErrorProps("profile-telegram-error", fieldErrors.telegram)}
           placeholder="@username"
-          className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+          className={INPUT_CLASS}
         />
+        <FieldError id="profile-telegram-error" message={fieldErrors.telegram} />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 border-t border-border pt-4 sm:grid-cols-2">
-        <div>
-          <label
-            htmlFor="profile-city"
-            className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
-          >
-            City / Province
-          </label>
-          <select
-            id="profile-city"
-            value={cityProvince}
-            onChange={(e) => {
-              const nextCity = e.target.value;
-              setCityProvince(nextCity);
-              if (
-                nextCity === "Phnom Penh" &&
-                !PHNOM_PENH_KHANS.includes(khanDistrict)
-              ) {
-                setKhanDistrict(PHNOM_PENH_KHANS[0]);
-              }
-            }}
-            className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
-          >
-            {CAMBODIA_PROVINCES.map((prov) => (
-              <option key={prov} value={prov}>
-                {prov}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label
-            htmlFor="profile-khan"
-            className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
-          >
-            {cityProvince === "Phnom Penh"
-              ? "Khan / District"
-              : "District / Krong"}
-          </label>
-          {cityProvince === "Phnom Penh" ? (
-            <select
-              id="profile-khan"
-              value={khanDistrict}
-              onChange={(e) => setKhanDistrict(e.target.value)}
-              className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+      <div
+        className="space-y-5 border-t border-border pt-4"
+        onChange={() => setAddressTouched(true)}
+      >
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="profile-city"
+              className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
             >
-              {PHNOM_PENH_KHANS.map((khan) => (
-                <option key={khan} value={khan}>
-                  {khan}
+              City / Province
+            </label>
+            <select
+              id="profile-city"
+              value={cityProvince}
+              onChange={(e) => {
+                const nextCity = e.target.value;
+                setCityProvince(nextCity);
+                // A district never carries over between provinces.
+                setKhanDistrict(
+                  nextCity === "Phnom Penh" ? PHNOM_PENH_KHANS[0] : ""
+                );
+              }}
+              className={INPUT_CLASS}
+            >
+              {CAMBODIA_PROVINCES.map((prov) => (
+                <option key={prov} value={prov}>
+                  {prov}
                 </option>
               ))}
             </select>
-          ) : (
+          </div>
+
+          <div>
+            <label
+              htmlFor="profile-khan"
+              className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
+            >
+              {cityProvince === "Phnom Penh"
+                ? "Khan / District"
+                : "District / Krong"}
+            </label>
+            {cityProvince === "Phnom Penh" ? (
+              <select
+                id="profile-khan"
+                value={khanDistrict}
+                onChange={(e) => setKhanDistrict(e.target.value)}
+                className={INPUT_CLASS}
+              >
+                {PHNOM_PENH_KHANS.map((khan) => (
+                  <option key={khan} value={khan}>
+                    {khan}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id="profile-khan"
+                type="text"
+                value={khanDistrict}
+                onChange={(e) => setKhanDistrict(e.target.value)}
+                placeholder="e.g. Krong Siem Reap"
+                className={INPUT_CLASS}
+              />
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="profile-sangkat"
+              className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
+            >
+              Sangkat / Commune
+            </label>
             <input
-              id="profile-khan"
+              id="profile-sangkat"
               type="text"
-              value={khanDistrict}
-              onChange={(e) => setKhanDistrict(e.target.value)}
-              placeholder="e.g. Krong Siem Reap"
-              className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+              value={sangkatCommune}
+              onChange={(e) => setSangkatCommune(e.target.value)}
+              className={INPUT_CLASS}
             />
-          )}
+          </div>
+
+          <div>
+            <label
+              htmlFor="profile-street"
+              className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
+            >
+              Street &amp; House Number
+            </label>
+            <input
+              id="profile-street"
+              type="text"
+              value={streetAddress}
+              onChange={(e) => {
+                setStreetAddress(e.target.value);
+                clearFieldError("streetAddress");
+              }}
+              {...fieldErrorProps("profile-street-error", fieldErrors.streetAddress)}
+              placeholder="House #42, Street 310"
+              className={INPUT_CLASS}
+            />
+            <FieldError id="profile-street-error" message={fieldErrors.streetAddress} />
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="profile-landmark"
+            className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
+          >
+            Nearby Landmark (Optional)
+          </label>
+          <input
+            id="profile-landmark"
+            type="text"
+            value={landmark}
+            onChange={(e) => setLandmark(e.target.value)}
+            placeholder="Near Brown Coffee BKK57"
+            className={INPUT_CLASS}
+          />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label
-            htmlFor="profile-sangkat"
-            className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
-          >
-            Sangkat / Commune
-          </label>
-          <input
-            id="profile-sangkat"
-            type="text"
-            value={sangkatCommune}
-            onChange={(e) => setSangkatCommune(e.target.value)}
-            className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="profile-street"
-            className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
-          >
-            Street &amp; House Number
-          </label>
-          <input
-            id="profile-street"
-            type="text"
-            value={streetAddress}
-            onChange={(e) => setStreetAddress(e.target.value)}
-            placeholder="House #42, Street 310"
-            className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
-          />
-        </div>
-      </div>
-
-      <div>
-        <label
-          htmlFor="profile-landmark"
-          className="type-label mb-1 block text-[11px] uppercase tracking-wider text-ink"
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          disabled={profileSaving}
+          className="type-label min-h-[44px] cursor-pointer bg-ink px-6 py-3 text-xs uppercase tracking-widest text-paper transition-colors hover:bg-ink-soft disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Nearby Landmark (Optional)
-        </label>
-        <input
-          id="profile-landmark"
-          type="text"
-          value={landmark}
-          onChange={(e) => setLandmark(e.target.value)}
-          placeholder="Near Brown Coffee BKK57"
-          className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
-        />
+          {profileSaving ? "Saving..." : "Save Profile"}
+        </button>
+        {user.address && !confirmClear && (
+          <button
+            type="button"
+            disabled={profileSaving}
+            onClick={() => setConfirmClear(true)}
+            className="type-label min-h-[44px] cursor-pointer border border-border-strong bg-paper px-4 py-3 text-xs uppercase tracking-widest text-ink transition-colors hover:border-ctrl-red hover:text-ctrl-red disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Clear Saved Address
+          </button>
+        )}
       </div>
 
-      <button
-        type="submit"
-        disabled={profileSaving}
-        className="type-label min-h-[44px] cursor-pointer bg-ink px-6 py-3 text-xs uppercase tracking-widest text-paper transition-colors hover:bg-ink-soft disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {profileSaving ? "Saving..." : "Save Profile"}
-      </button>
+      {user.address && confirmClear && (
+        <div
+          role="group"
+          aria-label="Confirm clearing saved address"
+          className="flex flex-wrap items-center gap-3 border border-border-strong bg-canvas p-3 font-mono text-xs text-ink"
+        >
+          <p>Remove this address from your account? Past orders keep theirs.</p>
+          <button
+            type="button"
+            autoFocus
+            disabled={profileSaving}
+            onClick={() => void handleClearAddress()}
+            className="min-h-[44px] cursor-pointer border border-ctrl-red px-4 py-2 uppercase tracking-wider text-ctrl-red disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Clear Address
+          </button>
+          <button
+            type="button"
+            disabled={profileSaving}
+            onClick={() => setConfirmClear(false)}
+            className="min-h-[44px] cursor-pointer border border-border-strong px-4 py-2 uppercase tracking-wider hover:border-ink disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Keep Address
+          </button>
+        </div>
+      )}
     </form>
   );
 }
@@ -412,6 +528,8 @@ export default function AccountPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordFieldErrors, setPasswordFieldErrors] =
+    useState<PasswordFieldErrors>({});
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
   useEffect(() => {
@@ -474,16 +592,22 @@ export default function AccountPage() {
     setPasswordError(null);
     setPasswordSuccess(null);
 
+    const errors: PasswordFieldErrors = {};
     if (!currentPassword) {
-      setPasswordError("Enter your current password.");
-      return;
+      errors.currentPassword = "Enter your current password.";
     }
-    if (newPassword.length < 8) {
-      setPasswordError("New password must be at least 8 characters.");
-      return;
+    const newPasswordError = getNewPasswordError(newPassword);
+    if (newPasswordError) {
+      errors.newPassword = newPasswordError;
+    } else if (newPassword === currentPassword) {
+      errors.newPassword =
+        "New password must be different from your current password.";
+    } else if (newPassword !== confirmPassword) {
+      errors.confirmPassword = "New password and confirmation do not match.";
     }
-    if (newPassword !== confirmPassword) {
-      setPasswordError("New password and confirmation do not match.");
+    setPasswordFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setPasswordError("Fix the highlighted fields, then try again.");
       return;
     }
 
@@ -524,8 +648,6 @@ export default function AccountPage() {
       </div>
     );
   }
-
-  const profileFormKey = `${user.id}-${user.name}-${user.phone ?? ""}-${user.telegram ?? ""}-${user.address?.cityProvince ?? ""}-${user.address?.khanDistrict ?? ""}-${user.address?.sangkatCommune ?? ""}-${user.address?.streetAddress ?? ""}-${user.address?.landmark ?? ""}`;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">
@@ -948,7 +1070,7 @@ export default function AccountPage() {
       {activeTab === "profile" && (
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           <ProfileAddressForm
-            key={profileFormKey}
+            key={user.id}
             user={user}
             onSave={updateProfile}
           />
@@ -962,7 +1084,7 @@ export default function AccountPage() {
             <div className="border-b border-border pb-3">
               <h2 className="type-display text-xl text-ink">Change Password</h2>
               <p className="mt-1 font-mono text-xs text-ink-soft">
-                Minimum 8 characters required.
+                Minimum 8 characters, different from your current password.
               </p>
             </div>
 
@@ -995,8 +1117,19 @@ export default function AccountPage() {
                 type="password"
                 autoComplete="current-password"
                 value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+                onChange={(e) => {
+                  setCurrentPassword(e.target.value);
+                  setPasswordFieldErrors((prev) => ({ ...prev, currentPassword: undefined }));
+                }}
+                {...fieldErrorProps(
+                  "current-password-error",
+                  passwordFieldErrors.currentPassword
+                )}
+                className={INPUT_CLASS}
+              />
+              <FieldError
+                id="current-password-error"
+                message={passwordFieldErrors.currentPassword}
               />
             </div>
 
@@ -1012,8 +1145,19 @@ export default function AccountPage() {
                 type="password"
                 autoComplete="new-password"
                 value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+                onChange={(e) => {
+                  setNewPassword(e.target.value);
+                  setPasswordFieldErrors((prev) => ({ ...prev, newPassword: undefined }));
+                }}
+                {...fieldErrorProps(
+                  "new-password-error",
+                  passwordFieldErrors.newPassword
+                )}
+                className={INPUT_CLASS}
+              />
+              <FieldError
+                id="new-password-error"
+                message={passwordFieldErrors.newPassword}
               />
             </div>
 
@@ -1029,8 +1173,19 @@ export default function AccountPage() {
                 type="password"
                 autoComplete="new-password"
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="min-h-[44px] w-full border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  setPasswordFieldErrors((prev) => ({ ...prev, confirmPassword: undefined }));
+                }}
+                {...fieldErrorProps(
+                  "confirm-password-error",
+                  passwordFieldErrors.confirmPassword
+                )}
+                className={INPUT_CLASS}
+              />
+              <FieldError
+                id="confirm-password-error"
+                message={passwordFieldErrors.confirmPassword}
               />
             </div>
 

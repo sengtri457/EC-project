@@ -7,7 +7,11 @@ from flask import Blueprint, current_app, g, jsonify, request, session
 from sqlalchemy import func
 from app.extensions import db
 from app.models import Customer, Order
-from app.services.orders import VALID_ORDER_STATUSES, expire_stale_khqr_orders
+from app.services.orders import (
+    TELEGRAM_PATTERN,
+    VALID_ORDER_STATUSES,
+    expire_stale_khqr_orders,
+)
 from app.services.pagination import paginate_query
 from app.services.phone import (
     CAMBODIA_PHONE_ERROR,
@@ -109,6 +113,9 @@ def _validate_and_apply_address(customer: Customer, raw_address) -> None:
         customer.default_landmark = None
         return
 
+    if street and len(street) < 3:
+        raise ValueError("Street address must be at least 3 characters.")
+
     effective_city = city or "Phnom Penh"
     if street and effective_city.lower() == "phnom penh" and not khan:
         raise ValueError("Please select your Khan / District in Phnom Penh.")
@@ -160,6 +167,8 @@ def customer_register():
         return jsonify({"error": CAMBODIA_PHONE_ERROR, "field": "phone"}), 400
     if not isinstance(password, str) or len(password) < 8:
         return jsonify({"error": "Password must be at least 8 characters.", "field": "password"}), 400
+    if not password.strip():
+        return jsonify({"error": "Password cannot be only spaces.", "field": "password"}), 400
 
     existing = db.session.query(Customer).filter_by(email=email).first()
     if existing is not None and existing.has_account:
@@ -291,7 +300,18 @@ def customer_update_profile():
 
     if "telegram" in payload:
         telegram = str(payload.get("telegram") or "").strip()
-        customer.telegram = telegram[:80] if telegram else None
+        if telegram and not TELEGRAM_PATTERN.match(telegram):
+            db.session.rollback()
+            return (
+                jsonify(
+                    {
+                        "error": "Enter a valid Telegram username (3 to 64 letters, numbers, or underscores).",
+                        "field": "telegram",
+                    }
+                ),
+                400,
+            )
+        customer.telegram = telegram or None
 
     if "address" in payload:
         try:
@@ -320,6 +340,18 @@ def customer_change_password():
         return jsonify({"error": "Current password is incorrect.", "field": "currentPassword"}), 401
     if not isinstance(new_password, str) or len(new_password) < 8:
         return jsonify({"error": "New password must be at least 8 characters.", "field": "newPassword"}), 400
+    if not new_password.strip():
+        return jsonify({"error": "New password cannot be only spaces.", "field": "newPassword"}), 400
+    if new_password == current_password:
+        return (
+            jsonify(
+                {
+                    "error": "New password must be different from your current password.",
+                    "field": "newPassword",
+                }
+            ),
+            400,
+        )
 
     g.customer.set_password(new_password)
     db.session.commit()
