@@ -1,5 +1,6 @@
+from datetime import datetime, timedelta, timezone
 from app.extensions import db
-from app.models import Product
+from app.models import Order, Product
 from app.seed import seed_database
 
 
@@ -347,3 +348,75 @@ def test_admin_cancel_paid_order_sets_refunded_and_shipped_can_cancel(
     assert refused.get_json()["order"]["paymentStatus"] == "failed"
     db.session.expire_all()
     assert db.session.get(Product, 3).stock == p3_initial
+
+
+def _place_order(client, method: str, email: str) -> dict:
+    resp = client.post(
+        "/api/orders",
+        json={
+            "customer": {
+                "name": "Sophea Chan",
+                "email": email,
+                "phone": "012111222",
+                "cityProvince": "Siem Reap",
+                "streetAddress": "National Road 6",
+                "shippingMethod": "provincial",
+                "paymentMethod": method,
+            },
+            "items": [{"productId": 3, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert resp.status_code == 201
+    return resp.get_json()["order"]
+
+
+def _expire_khqr(order_code: str) -> None:
+    order = db.session.query(Order).filter_by(order_code=order_code).one()
+    order.latest_payment.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.session.commit()
+
+
+def test_admin_order_endpoints_sweep_expired_khqr_orders(app, client, monkeypatch):
+    _seed_and_login(client, monkeypatch)
+    codes = [
+        _place_order(client, "khqr", f"expired{idx}@example.com")["id"]
+        for idx in range(3)
+    ]
+
+    _expire_khqr(codes[0])
+    marked_paid = client.patch(
+        f"/api/admin/orders/{codes[0]}/status", json={"status": "paid"}
+    )
+    assert marked_paid.status_code == 409
+
+    _expire_khqr(codes[1])
+    detail = client.get(f"/api/admin/orders/{codes[1]}").get_json()["order"]
+    assert detail["status"] == "cancelled"
+
+    _expire_khqr(codes[2])
+    listed = client.get("/api/admin/orders").get_json()
+    assert {order["status"] for order in listed["orders"]} == {"cancelled"}
+    assert listed["summary"]["pendingPayment"] == 0
+
+
+def test_admin_orders_summary_separates_paid_revenue_from_unpaid_cod(
+    app, client, monkeypatch
+):
+    _seed_and_login(client, monkeypatch)
+    khqr = _place_order(client, "khqr", "khqr@example.com")
+    cod = _place_order(client, "cod", "cod@example.com")
+    client.patch(f"/api/admin/orders/{khqr['id']}/status", json={"status": "paid"})
+
+    summary = client.get("/api/admin/orders?page=1&per_page=1").get_json()["summary"]
+    assert summary == {
+        "pendingPayment": 0,
+        "paidRevenue": khqr["total"],
+        "unpaidCodTotal": cod["total"],
+        "unpaidCodCount": 1,
+    }
+
+    for status in ("shipped", "delivered"):
+        client.patch(f"/api/admin/orders/{cod['id']}/status", json={"status": status})
+    summary = client.get("/api/admin/orders").get_json()["summary"]
+    assert summary["paidRevenue"] == khqr["total"] + cod["total"]
+    assert summary["unpaidCodCount"] == 0

@@ -262,3 +262,39 @@ def test_admin_taxonomies_and_clearing_optional_fields(app, client, monkeypatch)
         json={"department": "nonexistent-dept"},
     )
     assert bad_dept.status_code == 400
+
+
+def test_admin_product_rejects_invalid_price_sizes_and_audience(app, client, monkeypatch):
+    _seed_and_login(client, monkeypatch)
+    valid = {
+        "name": "Item",
+        "description": "desc",
+        "price": 10,
+        "stock": 4,
+        "image_url": "/a.webp",
+    }
+    invalid_fields = (
+        {"price": 0},
+        {"price": "0.004"},
+        {"price": "NaN"},
+        {"price": 100000000},
+        {"sizes": ["M", "m"]},
+        {"audience": "robots"},
+    )
+    for override in invalid_fields:
+        created = client.post("/api/admin/products", json={**valid, **override})
+        updated = client.put("/api/admin/products/1", json=override)
+        assert created.status_code == 400, override
+        assert updated.status_code == 400, override
+
+    highest = client.post("/api/admin/products", json={**valid, "price": "99999999.99"})
+    assert highest.status_code == 201
+
+
+def test_admin_products_list_summary_covers_all_pages(app, client, monkeypatch):
+    _seed_and_login(client, monkeypatch)
+    everything = client.get("/api/admin/products").get_json()
+    first_page = client.get("/api/admin/products?page=1&per_page=2").get_json()
+    assert len(first_page["products"]) == 2
+    assert first_page["summary"] == everything["summary"]
+    assert first_page["summary"]["active"] + first_page["summary"]["inactive"] == everything["total"]

@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import AdminPagination from "@/components/admin/AdminPagination";
 import { adminGetOrders } from "@/lib/api";
 import { KHR_RATE } from "@/lib/pricing";
-import type { CanonicalOrderStatus, Order } from "@/types";
+import type { AdminOrdersResponse, CanonicalOrderStatus } from "@/types";
+
+const ORDERS_PER_PAGE = 20;
 
 const ORDER_STATUS_LABELS: Record<CanonicalOrderStatus, string> = {
   pending_payment: "Pending Payment",
@@ -38,7 +41,8 @@ function formatOrderDate(value?: string | null): string {
 }
 
 export default function AdminOrdersPage() {
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [data, setData] = useState<AdminOrdersResponse | null>(null);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -48,17 +52,20 @@ export default function AdminOrdersPage() {
     setLoading(true);
     setError(null);
     try {
-      const items = await adminGetOrders({
-        q: searchQuery.trim() || undefined,
-        status: statusFilter !== "all" ? statusFilter : undefined,
-      });
-      setOrders(items);
+      setData(
+        await adminGetOrders({
+          q: searchQuery.trim() || undefined,
+          status: statusFilter !== "all" ? statusFilter : undefined,
+          page,
+          perPage: ORDERS_PER_PAGE,
+        })
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load orders.");
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, statusFilter]);
+  }, [searchQuery, statusFilter, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -67,9 +74,8 @@ export default function AdminOrdersPage() {
     return () => clearTimeout(timer);
   }, [loadOrders]);
 
-  const paidRevenue = orders
-    .filter((o) => o.status !== "cancelled" && o.status !== "pending_payment")
-    .reduce((sum, o) => sum + Number(o.total || 0), 0);
+  const orders = data?.orders ?? [];
+  const summary = loading ? undefined : data?.summary;
 
   return (
     <div className="space-y-6">
@@ -87,13 +93,13 @@ export default function AdminOrdersPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="border border-border bg-paper p-4">
           <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
-            Orders Shown
+            Matching Orders
           </p>
           <p className="mt-1.5 text-2xl font-mono font-bold text-ink">
-            {loading ? "-" : orders.length}
+            {loading ? "-" : (data?.total ?? 0)}
           </p>
         </div>
         <div className="border border-border bg-paper p-4">
@@ -101,18 +107,30 @@ export default function AdminOrdersPage() {
             Pending Payment
           </p>
           <p className="mt-1.5 text-2xl font-mono font-bold text-terracotta">
-            {loading
-              ? "-"
-              : orders.filter((o) => o.status === "pending_payment").length}
+            {summary?.pendingPayment ?? "-"}
           </p>
         </div>
-        <div className="border border-border bg-paper p-4 col-span-2 lg:col-span-1">
+        <div className="border border-border bg-paper p-4">
           <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
-            Paid / Active Total
+            Paid Revenue
           </p>
           <p className="mt-1.5 text-2xl font-mono font-bold text-sage">
-            {loading ? "-" : `$${paidRevenue.toFixed(2)}`}
+            {summary ? `$${summary.paidRevenue.toFixed(2)}` : "-"}
           </p>
+        </div>
+        <div className="border border-border bg-paper p-4">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
+            COD to Collect
+          </p>
+          <p className="mt-1.5 text-2xl font-mono font-bold text-ink">
+            {summary ? `$${summary.unpaidCodTotal.toFixed(2)}` : "-"}
+          </p>
+          {summary && (
+            <p className="mt-1 text-[11px] font-mono text-ink-soft">
+              {summary.unpaidCodCount}{" "}
+              {summary.unpaidCodCount === 1 ? "order" : "orders"} not yet paid
+            </p>
+          )}
         </div>
       </div>
 
@@ -125,7 +143,10 @@ export default function AdminOrdersPage() {
             id="admin-order-search"
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search by order ID, name, phone, email, or address..."
             className="w-full h-10 border border-border-strong bg-canvas px-3 text-xs font-mono text-ink placeholder:text-placeholder focus:border-ink focus:bg-paper focus:outline-none"
           />
@@ -138,7 +159,10 @@ export default function AdminOrdersPage() {
           <select
             id="admin-order-status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             className="h-10 border border-border-strong bg-canvas px-3 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none cursor-pointer"
           >
             <option value="all">All Statuses</option>
@@ -284,6 +308,17 @@ export default function AdminOrdersPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {data && !error && (
+        <AdminPagination
+          label="orders"
+          page={data.page}
+          pages={data.pages}
+          total={data.total}
+          disabled={loading}
+          onPageChange={setPage}
+        />
       )}
     </div>
   );

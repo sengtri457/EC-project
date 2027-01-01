@@ -1,12 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import AdminPagination from "@/components/admin/AdminPagination";
 import AdminProductTable from "@/components/admin/AdminProductTable";
 import { adminDeleteProduct, adminGetProducts } from "@/lib/api";
-import type { Product } from "@/types";
+import type { AdminProductsResponse } from "@/types";
+
+const PRODUCTS_PER_PAGE = 20;
 
 export default function AdminProductsPage() {
-  const [products, setProducts] = useState<Product[]>([]);
+  const [data, setData] = useState<AdminProductsResponse | null>(null);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -16,11 +20,14 @@ export default function AdminProductsPage() {
     setLoading(true);
     setError(null);
     try {
-      const items = await adminGetProducts({
-        q: searchQuery.trim() || undefined,
-        status: statusFilter !== "all" ? statusFilter : undefined,
-      });
-      setProducts(items);
+      setData(
+        await adminGetProducts({
+          q: searchQuery.trim() || undefined,
+          status: statusFilter !== "all" ? statusFilter : undefined,
+          page,
+          perPage: PRODUCTS_PER_PAGE,
+        })
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load products."
@@ -28,7 +35,7 @@ export default function AdminProductsPage() {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, statusFilter]);
+  }, [searchQuery, statusFilter, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -37,16 +44,17 @@ export default function AdminProductsPage() {
     return () => clearTimeout(timer);
   }, [loadProducts]);
 
+  const products = data?.products ?? [];
+  const summary = loading ? undefined : data?.summary;
+
   const handleDeleteProduct = async (id: number) => {
     await adminDeleteProduct(id);
-    setProducts((prev) => prev.filter((item) => item.id !== id));
+    if (products.length === 1 && page > 1) {
+      setPage(page - 1);
+    } else {
+      await loadProducts();
+    }
   };
-
-  const activeCount = products.filter(
-    (p) => (p.status || "active") === "active"
-  ).length;
-  const inactiveCount = products.length - activeCount;
-  const lowStockCount = products.filter((p) => p.stock <= 5).length;
 
   return (
     <div className="space-y-6">
@@ -67,10 +75,10 @@ export default function AdminProductsPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="border border-border bg-paper p-4">
           <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
-            Shown
+            Matching Products
           </p>
           <p className="mt-1.5 text-2xl font-mono font-bold text-ink">
-            {loading ? "-" : products.length}
+            {loading ? "-" : (data?.total ?? 0)}
           </p>
         </div>
         <div className="border border-border bg-paper p-4">
@@ -78,7 +86,7 @@ export default function AdminProductsPage() {
             Active
           </p>
           <p className="mt-1.5 text-2xl font-mono font-bold text-sage">
-            {loading ? "-" : activeCount}
+            {summary?.active ?? "-"}
           </p>
         </div>
         <div className="border border-border bg-paper p-4">
@@ -86,7 +94,7 @@ export default function AdminProductsPage() {
             Inactive
           </p>
           <p className="mt-1.5 text-2xl font-mono font-bold text-ink-soft">
-            {loading ? "-" : inactiveCount}
+            {summary?.inactive ?? "-"}
           </p>
         </div>
         <div className="border border-border bg-paper p-4">
@@ -94,7 +102,7 @@ export default function AdminProductsPage() {
             Low Stock (≤ 5)
           </p>
           <p className="mt-1.5 text-2xl font-mono font-bold text-terracotta">
-            {loading ? "-" : lowStockCount}
+            {summary?.lowStock ?? "-"}
           </p>
         </div>
       </div>
@@ -104,12 +112,29 @@ export default function AdminProductsPage() {
         loading={loading}
         error={error}
         searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={(value) => {
+          setSearchQuery(value);
+          setPage(1);
+        }}
         statusFilter={statusFilter}
-        onStatusFilterChange={setStatusFilter}
+        onStatusFilterChange={(value) => {
+          setStatusFilter(value);
+          setPage(1);
+        }}
         onDeleteProduct={handleDeleteProduct}
         onRetry={loadProducts}
       />
+
+      {data && !error && (
+        <AdminPagination
+          label="products"
+          page={data.page}
+          pages={data.pages}
+          total={data.total}
+          disabled={loading}
+          onPageChange={setPage}
+        />
+      )}
     </div>
   );
 }

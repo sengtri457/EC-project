@@ -1,5 +1,8 @@
 import {
+  AdminListParams,
+  AdminOrdersResponse,
   AdminProductPayload,
+  AdminProductsResponse,
   AdminTaxonomiesResponse,
   AdminUser,
   CanonicalOrderStatus,
@@ -373,18 +376,22 @@ export async function adminGetTaxonomies(): Promise<AdminTaxonomiesResponse> {
   return clientFetch<AdminTaxonomiesResponse>("/api/admin/taxonomies");
 }
 
-export async function adminGetProducts(params?: {
-  q?: string;
-  status?: string;
-}): Promise<Product[]> {
-  const query = buildQueryString({
-    q: params?.q,
-    status: params?.status,
+function buildAdminListQuery(params: AdminListParams): string {
+  return buildQueryString({
+    q: params.q,
+    status: params.status,
+    page: params.page ? String(params.page) : undefined,
+    per_page: params.perPage ? String(params.perPage) : undefined,
   });
-  const data = await clientFetch<{ products: Product[]; total: number }>(
-    `/api/admin/products${query}`
+}
+
+export async function adminGetProducts(
+  params: AdminListParams = {}
+): Promise<AdminProductsResponse> {
+  const data = await clientFetch<AdminProductsResponse>(
+    `/api/admin/products${buildAdminListQuery(params)}`
   );
-  return (data.products || []).map(normalizeProduct);
+  return { ...data, products: data.products.map(normalizeProduct) };
 }
 
 export async function adminGetProduct(id: number): Promise<Product> {
@@ -425,18 +432,12 @@ export async function adminDeleteProduct(id: number): Promise<void> {
   );
 }
 
-export async function adminGetOrders(params?: {
-  q?: string;
-  status?: string;
-}): Promise<Order[]> {
-  const query = buildQueryString({
-    q: params?.q,
-    status: params?.status,
-  });
-  const data = await clientFetch<{ orders: Order[]; total: number }>(
-    `/api/admin/orders${query}`
+export async function adminGetOrders(
+  params: AdminListParams = {}
+): Promise<AdminOrdersResponse> {
+  return clientFetch<AdminOrdersResponse>(
+    `/api/admin/orders${buildAdminListQuery(params)}`
   );
-  return data.orders || [];
 }
 
 export async function adminGetOrder(orderCode: string): Promise<Order> {
