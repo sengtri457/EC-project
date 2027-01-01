@@ -74,3 +74,29 @@ describe("AdminAlertsContext wiring", () => {
     expect(ctx).not.toContain("postgres_changes");
   });
 });
+
+describe("admin alerts UI wiring", () => {
+  it("wires provider, alerts panel, toast, and live order refresh without em dashes", () => {
+    const guard = readWeb("components/admin/AdminGuard.tsx");
+    const panel = readWeb("components/admin/AdminAlertsPanel.tsx");
+    const toast = readWeb("components/admin/AdminAlertToast.tsx");
+    const ordersPage = readWeb("app/admin/orders/page.tsx");
+    const orderDetailPage = readWeb("app/admin/orders/[id]/page.tsx");
+
+    expect(guard).toContain("AdminAlertsProvider");
+    expect(guard).toContain("AdminAlertsPanel");
+    expect(guard).toContain("AdminAlertToast");
+    expect(panel).toContain("Escape");
+    expect(panel).toContain("adminSendTestTelegramAlert");
+    expect(panel).toContain("markAllAsRead");
+    expect(toast).toContain("/admin/orders/");
+    expect(ordersPage).toContain("useAdminAlerts");
+    expect(ordersPage).toContain("orderEventVersion");
+    expect(orderDetailPage).toContain("useAdminAlerts");
+    expect(orderDetailPage).toContain("lastEventOrderCode");
+
+    for (const src of [panel, toast]) {
+      expect(src).not.toContain("\u2014");
+    }
+  });
+});

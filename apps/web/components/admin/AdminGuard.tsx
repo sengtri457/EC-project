@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import AdminAlertsPanel from "@/components/admin/AdminAlertsPanel";
+import AdminAlertToast from "@/components/admin/AdminAlertToast";
+import { AdminAlertsProvider } from "@/context/AdminAlertsContext";
 import { adminLogout, adminMe } from "@/lib/api";
 import type { AdminUser } from "@/types";
 
@@ -143,10 +146,10 @@ export default function AdminGuard({ children }: AdminGuardProps) {
   const isOrdersActive = pathname.startsWith("/admin/orders");
 
   return (
-    <div className="min-h-[calc(100vh-8rem)] bg-canvas">
-      <div className="bg-ink text-paper border-b border-paper/10">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-6 min-w-0">
+    <AdminAlertsProvider>
+      <div className="min-h-[calc(100vh-8rem)] bg-canvas">
+        <div className="relative bg-ink text-paper border-b border-paper/10">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:gap-x-6 md:h-16 md:flex-nowrap md:py-0">
             <Link
               href="/admin/products"
               className="flex items-center gap-2 shrink-0 hover:opacity-90 transition-opacity"
@@ -154,18 +157,18 @@ export default function AdminGuard({ children }: AdminGuardProps) {
               <span className="type-display text-sm sm:text-base tracking-wider text-paper">
                 CLOTHESDEV
               </span>
-              <span className="rounded-xs bg-terracotta px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-widest text-paper">
+              <span className="hidden sm:inline rounded-xs bg-terracotta px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-widest text-paper">
                 Admin
               </span>
             </Link>
 
             <nav
               aria-label="Admin Navigation"
-              className="flex items-center gap-1 sm:gap-2 text-xs font-mono"
+              className="order-last flex w-full items-center gap-2 text-xs font-mono md:order-none md:mr-auto md:w-auto"
             >
               <Link
                 href="/admin/products"
-                className={`px-3 py-1.5 uppercase tracking-wider transition-colors whitespace-nowrap ${
+                className={`inline-flex min-h-11 items-center px-3 uppercase tracking-wider transition-colors whitespace-nowrap ${
                   isProductsActive
                     ? "bg-paper text-ink font-semibold"
                     : "text-paper/75 hover:text-paper hover:bg-paper/10"
@@ -175,7 +178,7 @@ export default function AdminGuard({ children }: AdminGuardProps) {
               </Link>
               <Link
                 href="/admin/orders"
-                className={`px-3 py-1.5 uppercase tracking-wider transition-colors whitespace-nowrap ${
+                className={`inline-flex min-h-11 items-center px-3 uppercase tracking-wider transition-colors whitespace-nowrap ${
                   isOrdersActive
                     ? "bg-paper text-ink font-semibold"
                     : "text-paper/75 hover:text-paper hover:bg-paper/10"
@@ -184,38 +187,40 @@ export default function AdminGuard({ children }: AdminGuardProps) {
                 Orders
               </Link>
             </nav>
-          </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <Link
-              href="/"
-              className="hidden sm:inline-block text-[11px] font-mono uppercase tracking-wider text-paper/70 hover:text-paper transition-colors whitespace-nowrap"
-            >
-              View Storefront
-            </Link>
-            {admin && (
-              <span
-                className="hidden md:inline-block text-[11px] font-mono text-paper/60 max-w-[180px] truncate"
-                title={admin.email}
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <AdminAlertsPanel />
+              <Link
+                href="/"
+                className="hidden lg:inline-block text-[11px] font-mono uppercase tracking-wider text-paper/70 hover:text-paper transition-colors whitespace-nowrap"
               >
-                {admin.email}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className="type-label px-3 py-1.5 border border-paper/30 text-[11px] tracking-wider text-paper hover:bg-paper hover:text-ink transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
-            >
-              {isLoggingOut ? "Signing Out..." : "Sign Out"}
-            </button>
+                View Storefront
+              </Link>
+              {admin && (
+                <span
+                  className="hidden lg:inline-block text-[11px] font-mono text-paper/60 max-w-[180px] truncate"
+                  title={admin.email}
+                >
+                  {admin.email}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={isLoggingOut}
+                className="type-label min-h-11 px-3 border border-paper/30 text-[11px] tracking-wider text-paper hover:bg-paper hover:text-ink transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                {isLoggingOut ? "Signing Out..." : "Sign Out"}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-        {children}
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+          {children}
+        </div>
       </div>
-    </div>
+      <AdminAlertToast />
+    </AdminAlertsProvider>
   );
 }
