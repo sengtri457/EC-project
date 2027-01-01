@@ -420,3 +420,48 @@ def test_admin_orders_summary_separates_paid_revenue_from_unpaid_cod(
     summary = client.get("/api/admin/orders").get_json()["summary"]
     assert summary["paidRevenue"] == khqr["total"] + cod["total"]
     assert summary["unpaidCodCount"] == 0
+
+
+def test_admin_order_status_update_emits_signal_without_unread_alert(
+    app, client, monkeypatch
+):
+    from app.models import AdminAlert
+    from app.services import notifications as notif_service
+
+    _seed_and_login(client, monkeypatch)
+    signals = []
+    monkeypatch.setattr(
+        notif_service,
+        "publish_supabase_admin_signal",
+        lambda event, payload, cfg: signals.append((event, payload)) or True,
+    )
+
+    resp = client.post(
+        "/api/orders",
+        json={
+            "customer": {
+                "name": "Maly Sok",
+                "email": "maly@example.com",
+                "phone": "012444555",
+                "cityProvince": "Phnom Penh",
+                "khanDistrict": "Chamkar Mon",
+                "streetAddress": "House #5, St 450",
+                "shippingMethod": "phnom_penh_express",
+                "paymentMethod": "cod",
+            },
+            "items": [{"productId": 3, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert resp.status_code == 201
+    order_code = resp.get_json()["order"]["id"]
+    initial_alert_count = db.session.query(AdminAlert).count()
+
+    patch_resp = client.patch(
+        f"/api/admin/orders/{order_code}/status",
+        json={"status": "shipped"},
+    )
+    assert patch_resp.status_code == 200
+    assert db.session.query(AdminAlert).count() == initial_alert_count
+    assert signals[-1][1]["eventType"] == "order_status_updated"
+    assert signals[-1][1]["orderCode"] == order_code
+    assert signals[-1][1]["status"] == "shipped"

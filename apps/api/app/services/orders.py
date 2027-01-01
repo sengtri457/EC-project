@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import Customer, Order, OrderItem, Payment, Product, ProductSize
 from app.services.khqr import generate_khqr
+from app.services.notifications import emit_order_alert
 from app.services.phone import CAMBODIA_PHONE_ERROR, is_valid_cambodia_phone
 from app.services.pricing import (
     VALID_SHIPPING_METHODS,
@@ -703,4 +704,5 @@ def create_order(
                 return _format_order_response(existing, config, idempotent_replay=True)
         raise
 
+    emit_order_alert(order, "order_created", config)
     return _format_order_response(order, config)

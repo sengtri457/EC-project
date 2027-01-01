@@ -1,8 +1,9 @@
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import and_, func, or_
 from app.extensions import db
 from app.models import Order, Payment
 from app.routes.admin_auth import admin_required
+from app.services.notifications import emit_order_status_signal
 from app.services.orders import (
     OrderValidationError,
     VALID_ORDER_STATUSES,
@@ -112,4 +113,5 @@ def update_admin_order_status(order_code: str):
         db.session.rollback()
         return jsonify({"error": exc.message}), exc.status_code
 
+    emit_order_status_signal(updated, current_app.config)
     return jsonify({"order": updated.to_dict(include_receipt_token=True)}), 200
