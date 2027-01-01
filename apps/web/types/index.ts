@@ -380,3 +380,54 @@ export type CustomerOrdersResponse = {
   perPage: number;
   pages: number;
 };
+
+export type AdminAlertEventType = "order_created" | "payment_confirmed";
+
+export type AdminAlert = {
+  id: number;
+  orderId: number;
+  eventType: AdminAlertEventType;
+  title: string;
+  message: string;
+  orderCode: string;
+  orderStatus: CanonicalOrderStatus;
+  paymentMethod?: PaymentMethod | null;
+  amountUsd: number;
+  amountKhr: number;
+  customerName: string;
+  isRead: boolean;
+  readAt?: string | null;
+  telegramSentAt?: string | null;
+  telegramError?: string | null;
+  createdAt?: string | null;
+};
+
+export type AdminAlertsResponse = {
+  alerts: AdminAlert[];
+  total: number;
+  unreadCount: number;
+  telegramConfigured: boolean;
+  realtimeEnabled: boolean;
+};
+
+export type AdminRealtimeConfig = {
+  enabled: boolean;
+  supabaseUrl: string | null;
+  supabaseKey: string | null;
+  channelTopic: string | null;
+  eventName: string;
+};
+
+export type AdminRealtimeStatus =
+  | "connecting"
+  | "live"
+  | "polling"
+  | "error";
+
+export type AdminBroadcastSignal = {
+  alertId: number | null;
+  eventType: AdminAlertEventType | "order_status_updated";
+  orderCode: string;
+  status: CanonicalOrderStatus;
+  createdAt?: string | null;
+};
