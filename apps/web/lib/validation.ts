@@ -20,6 +20,45 @@ const MAX_ORDER_NOTES_LENGTH = 500;
 export const CAMBODIA_PHONE_ERROR =
   "Enter a valid Cambodia phone number (e.g. 012 345 678 or +855 12 345 678).";
 
+export const TELEGRAM_ERROR =
+  "Enter a valid Telegram username (3 to 64 letters, numbers, or underscores).";
+
+export const MIN_PASSWORD_LENGTH = 8;
+
+export function isValidEmail(value: string): boolean {
+  return EMAIL_PATTERN.test(value.trim());
+}
+
+export function isValidTelegram(value: string): boolean {
+  return TELEGRAM_PATTERN.test(value.trim());
+}
+
+export function getNewPasswordError(password: string): string | null {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  return password.trim() ? null : "Password cannot be only spaces.";
+}
+
+// Browsers also read a backslash or an embedded tab after "/" as "//host", so let the URL parser decide.
+export function getSafeRedirectPath(
+  raw: string | null | undefined,
+  fallback = "/account"
+): string {
+  if (!raw || !/^\/(?!\/)/.test(raw)) {
+    return fallback;
+  }
+  const base = "http://internal.invalid";
+  try {
+    const url = new URL(raw, base);
+    return url.origin === base && !url.pathname.startsWith("//")
+      ? raw
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function normalizeCambodiaPhone(
   value: string | null | undefined
 ): string | null {
@@ -112,17 +151,13 @@ export function validateCustomer(
   const cleanEmail = (data.email || "").trim();
   if (!cleanEmail) {
     errors.email = "Email address is required for your order confirmation.";
-  } else if (!EMAIL_PATTERN.test(cleanEmail)) {
+  } else if (!isValidEmail(cleanEmail)) {
     errors.email = "Please enter a valid email address.";
   }
 
   const cleanTelegram = (data.telegram || "").trim();
-  if (
-    cleanTelegram &&
-    (cleanTelegram.length > 80 || !TELEGRAM_PATTERN.test(cleanTelegram))
-  ) {
-    errors.telegram =
-      "Enter a valid Telegram username (3 to 64 letters, numbers, or underscores).";
+  if (cleanTelegram && !isValidTelegram(cleanTelegram)) {
+    errors.telegram = TELEGRAM_ERROR;
   }
 
   const cleanCity = (data.cityProvince || "").trim();

@@ -480,3 +480,61 @@ def test_customer_registration_claims_guest_orders_across_cambodia_phone_formats
     assert reg_ten_digit.status_code == 201
     ten_history = client.get("/api/auth/orders").get_json()
     assert [o["id"] for o in ten_history["orders"]] == [ten_digit_code]
+
+
+def test_customer_password_rules_reject_whitespace_and_reuse(app, client, monkeypatch):
+    _seed(monkeypatch)
+    account = {
+        "name": "Sophea Chan",
+        "email": "rules@example.com",
+        "phone": "012345678",
+    }
+    blank = client.post("/api/auth/register", json={**account, "password": " " * 8})
+    assert blank.status_code == 400
+    assert blank.get_json()["field"] == "password"
+
+    assert (
+        client.post(
+            "/api/auth/register", json={**account, "password": "Password123!"}
+        ).status_code
+        == 201
+    )
+    for new_password in (" " * 8, "Password123!"):
+        rejected = client.post(
+            "/api/auth/change-password",
+            json={"currentPassword": "Password123!", "newPassword": new_password},
+        )
+        assert rejected.status_code == 400
+        assert rejected.get_json()["field"] == "newPassword"
+
+
+def test_customer_profile_address_persistence_and_validation(app, client, monkeypatch):
+    _seed(monkeypatch)
+    client.post(
+        "/api/auth/register",
+        json={
+            "name": "Sophea Chan",
+            "email": "address@example.com",
+            "phone": "012345678",
+            "password": "Password123!",
+        },
+    )
+
+    def patch(payload):
+        return client.patch("/api/auth/profile", json=payload)
+
+    district_only = patch(
+        {"address": {"cityProvince": "Siem Reap", "khanDistrict": "Krong Siem Reap"}}
+    )
+    assert district_only.status_code == 200
+    assert district_only.get_json()["user"]["address"]["cityProvince"] == "Siem Reap"
+
+    assert patch({"address": {"cityProvince": "Kampot", "streetAddress": "12"}}).status_code == 400
+    bad_telegram = patch({"telegram": "@no spaces"})
+    assert bad_telegram.status_code == 400
+    assert bad_telegram.get_json()["field"] == "telegram"
+
+    unchanged = patch({"name": "Sophea Updated"}).get_json()["user"]
+    assert unchanged["address"]["khanDistrict"] == "Krong Siem Reap"
+
+    assert patch({"address": None}).get_json()["user"]["address"] is None

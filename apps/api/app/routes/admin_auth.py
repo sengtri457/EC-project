@@ -92,7 +92,9 @@ def admin_login():
         return jsonify({"error": "Invalid email or password"}), 401
 
     _LOGIN_ATTEMPTS.pop(attempt_key, None)
-    session.clear()
+    # Keep customer_id intact when storefront and admin are used in one browser.
+    if "customer_id" not in session:
+        session.clear()
     session["admin_id"] = admin.id
     session.permanent = True
     return jsonify({"admin": admin.to_dict()}), 200
@@ -101,7 +103,9 @@ def admin_login():
 @admin_auth_bp.post("/logout")
 @admin_required
 def admin_logout():
-    session.clear()
+    session.pop("admin_id", None)
+    if "customer_id" not in session:
+        session.clear()
     return jsonify({"ok": True}), 200
 
 

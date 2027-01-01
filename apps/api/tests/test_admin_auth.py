@@ -140,3 +140,29 @@ def test_admin_mutation_rejects_cross_origin_header(app, client, monkeypatch):
         headers={"Origin": "http://localhost:3000"},
     )
     assert good_origin.status_code == 200
+
+
+def test_admin_login_and_logout_preserve_customer_session(app, client, monkeypatch):
+    _seed(monkeypatch)
+    register = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Dual User",
+            "email": "dual@example.com",
+            "phone": "012111222",
+            "password": "Password123!",
+        },
+    )
+    assert register.status_code == 201
+
+    login = client.post(
+        "/api/admin/login",
+        json={"email": "admin@clothes-shop.com", "password": "AdminPass123!"},
+    )
+    assert login.status_code == 200
+    assert client.get("/api/auth/me").status_code == 200
+    assert client.get("/api/admin/me").status_code == 200
+
+    assert client.post("/api/admin/logout").status_code == 200
+    assert client.get("/api/admin/me").status_code == 401
+    assert client.get("/api/auth/me").status_code == 200

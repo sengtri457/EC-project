@@ -4,14 +4,33 @@ import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ApiError } from "@/lib/api";
-import { CAMBODIA_PHONE_ERROR, isValidCambodiaPhone } from "@/lib/validation";
+import {
+  CAMBODIA_PHONE_ERROR,
+  getNewPasswordError,
+  getSafeRedirectPath,
+  isValidCambodiaPhone,
+  isValidEmail,
+} from "@/lib/validation";
 import { useAuth } from "@/context/AuthContext";
+import { FieldError, fieldErrorProps } from "@/components/FieldError";
+
+const AUTH_FIELDS = [
+  "name",
+  "phone",
+  "email",
+  "password",
+  "confirmPassword",
+] as const;
+type AuthField = (typeof AUTH_FIELDS)[number];
+type AuthFieldErrors = Partial<Record<AuthField, string>>;
+
+const INPUT_CLASS =
+  "min-h-[44px] w-full border border-border bg-canvas px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-ink-soft/50 focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/20 aria-invalid:border-ctrl-red";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get("redirect") || "/account";
-  const redirectUrl = rawRedirect.startsWith("/") ? rawRedirect : "/account";
+  const redirectUrl = getSafeRedirectPath(searchParams.get("redirect"));
 
   const { user, isLoaded, login, register, logout } = useAuth();
   const [isSignUp, setIsSignUp] = useState(false);
@@ -19,37 +38,58 @@ function LoginForm() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const showFieldErrors = (errors: AuthFieldErrors) => {
+    setFieldErrors(errors);
+    const firstInvalid = AUTH_FIELDS.find((field) => errors[field]);
+    if (firstInvalid) {
+      document.getElementById(`auth-${firstInvalid}`)?.focus();
+    }
+  };
+
+  const clearFieldError = (field: AuthField) =>
+    setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+
+  const switchMode = (nextIsSignUp: boolean) => {
+    setIsSignUp(nextIsSignUp);
+    setError(null);
+    setFieldErrors({});
+    setConfirmPassword("");
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setFieldErrors({});
 
     const cleanEmail = email.trim();
-    if (!cleanEmail || !cleanEmail.includes("@")) {
-      setError("Please provide a valid email address.");
-      return;
+    const errors: AuthFieldErrors = {};
+    if (!isValidEmail(cleanEmail)) {
+      errors.email = "Enter a valid email address (e.g. name@example.com).";
     }
-
     if (isSignUp) {
       if (name.trim().length < 2) {
-        setError("Please enter your full name (at least 2 characters).");
-        return;
+        errors.name = "Enter your full name (at least 2 characters).";
       }
       if (!isValidCambodiaPhone(phone)) {
-        setError(CAMBODIA_PHONE_ERROR);
-        return;
+        errors.phone = CAMBODIA_PHONE_ERROR;
       }
+      const passwordError = getNewPasswordError(password);
+      if (passwordError) {
+        errors.password = passwordError;
+      } else if (password !== confirmPassword) {
+        errors.confirmPassword = "Passwords do not match.";
+      }
+    } else if (!password) {
+      errors.password = "Enter your password.";
     }
-
-    if (!password || (isSignUp && password.length < 8)) {
-      setError(
-        isSignUp
-          ? "Password must be at least 8 characters."
-          : "Please enter your password."
-      );
+    if (Object.keys(errors).length > 0) {
+      showFieldErrors(errors);
       return;
     }
 
@@ -68,11 +108,19 @@ function LoginForm() {
       router.push(redirectUrl);
       router.refresh();
     } catch (err) {
-      setError(
+      const field =
         err instanceof ApiError
-          ? err.message
-          : "Unable to authenticate. Please try again."
-      );
+          ? AUTH_FIELDS.find((name) => name === err.field)
+          : undefined;
+      if (err instanceof ApiError && field) {
+        showFieldErrors({ [field]: err.message });
+      } else {
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : "Unable to authenticate. Please try again."
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -163,10 +211,7 @@ function LoginForm() {
             type="button"
             role="tab"
             aria-selected={!isSignUp}
-            onClick={() => {
-              setIsSignUp(false);
-              setError(null);
-            }}
+            onClick={() => switchMode(false)}
             className={`min-h-[44px] cursor-pointer border-b-2 pb-2 font-mono text-xs uppercase tracking-wider transition-colors ${
               !isSignUp
                 ? "border-ink font-semibold text-ink"
@@ -179,10 +224,7 @@ function LoginForm() {
             type="button"
             role="tab"
             aria-selected={isSignUp}
-            onClick={() => {
-              setIsSignUp(true);
-              setError(null);
-            }}
+            onClick={() => switchMode(true)}
             className={`min-h-[44px] cursor-pointer border-b-2 pb-2 font-mono text-xs uppercase tracking-wider transition-colors ${
               isSignUp
                 ? "border-ink font-semibold text-ink"
@@ -217,10 +259,15 @@ function LoginForm() {
                   type="text"
                   autoComplete="name"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    clearFieldError("name");
+                  }}
+                  {...fieldErrorProps("auth-name-error", fieldErrors.name)}
                   placeholder="e.g. Sophea Chan"
-                  className="min-h-[44px] w-full border border-border bg-canvas px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-ink-soft/50 focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/20"
+                  className={INPUT_CLASS}
                 />
+                <FieldError id="auth-name-error" message={fieldErrors.name} />
               </div>
 
               <div>
@@ -236,10 +283,15 @@ function LoginForm() {
                   inputMode="tel"
                   autoComplete="tel"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    clearFieldError("phone");
+                  }}
+                  {...fieldErrorProps("auth-phone-error", fieldErrors.phone)}
                   placeholder="e.g. 012 345 678"
-                  className="min-h-[44px] w-full border border-border bg-canvas px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-ink-soft/50 focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/20"
+                  className={INPUT_CLASS}
                 />
+                <FieldError id="auth-phone-error" message={fieldErrors.phone} />
                 <p className="mt-1 font-mono text-[11px] text-ink-soft">
                   If you checked out as a guest before with this email and
                   phone, your past orders will appear in your account.
@@ -260,10 +312,15 @@ function LoginForm() {
               type="email"
               autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                clearFieldError("email");
+              }}
+              {...fieldErrorProps("auth-email-error", fieldErrors.email)}
               placeholder="e.g. sophea@example.com"
-              className="min-h-[44px] w-full border border-border bg-canvas px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-ink-soft/50 focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/20"
+              className={INPUT_CLASS}
             />
+            <FieldError id="auth-email-error" message={fieldErrors.email} />
           </div>
 
           <div>
@@ -287,11 +344,67 @@ function LoginForm() {
               type={showPassword ? "text" : "password"}
               autoComplete={isSignUp ? "new-password" : "current-password"}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                clearFieldError("password");
+              }}
+              {...fieldErrorProps("auth-password-error", fieldErrors.password)}
               placeholder={isSignUp ? "At least 8 characters" : "Enter password"}
-              className="min-h-[44px] w-full border border-border bg-canvas px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-ink-soft/50 focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/20"
+              className={INPUT_CLASS}
             />
+            <FieldError id="auth-password-error" message={fieldErrors.password} />
           </div>
+
+          {isSignUp ? (
+            <div>
+              <label
+                htmlFor="auth-confirmPassword"
+                className="type-label mb-1.5 block text-xs uppercase tracking-wider text-ink"
+              >
+                Confirm Password
+              </label>
+              <input
+                id="auth-confirmPassword"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  clearFieldError("confirmPassword");
+                }}
+                {...fieldErrorProps(
+                  "auth-confirmPassword-error",
+                  fieldErrors.confirmPassword
+                )}
+                placeholder="Re-enter your password"
+                className={INPUT_CLASS}
+              />
+              <FieldError
+                id="auth-confirmPassword-error"
+                message={fieldErrors.confirmPassword}
+              />
+            </div>
+          ) : (
+            <details className="font-mono text-xs text-ink-soft">
+              <summary className="flex min-h-[44px] w-fit cursor-pointer items-center text-ink underline underline-offset-4 hover:text-ctrl-red">
+                Forgot Password?
+              </summary>
+              <p className="border border-border bg-canvas p-3 leading-relaxed">
+                We do not send automatic reset emails. Message us on Telegram at{" "}
+                <a
+                  href="https://t.me/clothescambodia"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-ink underline underline-offset-4 hover:text-ctrl-red"
+                >
+                  @clothescambodia
+                </a>{" "}
+                with your account email and phone number, and our team will help
+                you regain access. You can still check out as a guest or track an
+                order without signing in.
+              </p>
+            </details>
+          )}
 
           <button
             type="submit"
