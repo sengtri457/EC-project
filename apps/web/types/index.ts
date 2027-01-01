@@ -276,6 +276,35 @@ export type CheckoutConfig = {
   supportedKhqrCurrencies: Array<"USD" | "KHR">;
 };
 
+export type AdminListParams = {
+  q?: string;
+  status?: string;
+  page?: number;
+  perPage?: number;
+};
+
+type AdminPageMeta = {
+  total: number;
+  page: number;
+  perPage: number;
+  pages: number;
+};
+
+export type AdminProductsResponse = AdminPageMeta & {
+  products: Product[];
+  summary: { active: number; inactive: number; lowStock: number };
+};
+
+export type AdminOrdersResponse = AdminPageMeta & {
+  orders: Order[];
+  summary: {
+    pendingPayment: number;
+    paidRevenue: number;
+    unpaidCodTotal: number;
+    unpaidCodCount: number;
+  };
+};
+
 export type AdminProductPayload = {
   name?: string;
   title?: string;

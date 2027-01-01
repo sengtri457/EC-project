@@ -12,6 +12,10 @@ from app.services.pagination import paginate_query
 admin_products_bp = Blueprint("admin_products", __name__, url_prefix="/api/admin")
 
 VALID_PRODUCT_STATUSES = ("active", "inactive")
+VALID_AUDIENCES = ("men", "women", "kids", "unisex")
+# Upper bound of the Numeric(10, 2) price column.
+MAX_PRICE = Decimal("99999999.99")
+LOW_STOCK_THRESHOLD = 5
 NON_ALNUM_PATTERN = re.compile(r"[^a-z0-9]+")
 
 
@@ -58,8 +62,12 @@ def _parse_price(value) -> Decimal:
         price = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError) as exc:
         raise ValueError("Price must be a valid number.") from exc
-    if price < 0:
-        raise ValueError("Price must be zero or greater.")
+    if not price.is_finite():
+        raise ValueError("Price must be a valid number.")
+    if price <= 0:
+        raise ValueError("Price must be greater than zero.")
+    if price > MAX_PRICE:
+        raise ValueError(f"Price must be {MAX_PRICE} or less.")
     return price
 
 
@@ -84,6 +92,13 @@ def _parse_status(value) -> str:
     return status
 
 
+def _parse_audience(value) -> str:
+    audience = str(value or "unisex").strip().lower()
+    if audience not in VALID_AUDIENCES:
+        raise ValueError("Audience must be one of: " + ", ".join(VALID_AUDIENCES) + ".")
+    return audience
+
+
 def _parse_sizes(value) -> list[str]:
     if value is None:
         return []
@@ -93,9 +108,13 @@ def _parse_sizes(value) -> list[str]:
     seen: set[str] = set()
     for raw in value:
         label = str(raw).strip()[:20]
-        if not label or label in seen:
+        if not label:
             continue
-        seen.add(label)
+        # Checkout matches sizes case-insensitively, so "M" and "m" cannot coexist.
+        key = label.casefold()
+        if key in seen:
+            raise ValueError(f"Duplicate size '{label}'. Size labels ignore letter case.")
+        seen.add(key)
         cleaned.append(label)
     return cleaned
 
@@ -259,6 +278,13 @@ def list_admin_products():
     if status in VALID_PRODUCT_STATUSES:
         query = query.filter(Product.status == status)
 
+    active_count = query.filter(Product.status == "active").count()
+    summary = {
+        "active": active_count,
+        "inactive": query.count() - active_count,
+        "lowStock": query.filter(Product.stock <= LOW_STOCK_THRESHOLD).count(),
+    }
+
     sort = (request.args.get("sort") or "").strip().lower()
     if sort == "id-asc":
         query = query.order_by(Product.id.asc())
@@ -269,7 +295,16 @@ def list_admin_products():
         products, meta = paginate_query(query, request.args)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    return jsonify({"products": [p.to_dict() for p in products], **meta}), 200
+    return (
+        jsonify(
+            {
+                "products": [p.to_dict() for p in products],
+                "summary": summary,
+                **meta,
+            }
+        ),
+        200,
+    )
 
 
 @admin_products_bp.post("/products")
@@ -292,6 +327,7 @@ def create_admin_product():
         stock = _parse_stock(payload.get("stock"))
         image_url = _validate_image_url(payload.get("image_url") or payload.get("thumbnail"))
         status = _parse_status(payload.get("status", "active"))
+        audience = _parse_audience(payload.get("audience"))
         sizes = _parse_sizes(payload.get("sizes"))
         size_stock_map = _parse_size_stock(payload.get("sizeStock"), sizes) if sizes else None
         _, category_id = _resolve_category_id(payload, provided_only=False)
@@ -318,7 +354,7 @@ def create_admin_product():
         status=status,
         category_id=category_id,
         capsule_id=capsule_id,
-        audience=(str(payload.get("audience") or "unisex").strip().lower()[:20] or "unisex"),
+        audience=audience,
         fabric=(str(payload.get("fabric") or "").strip()[:160] or None),
         image_width=payload.get("imageWidth") if isinstance(payload.get("imageWidth"), int) else None,
         image_height=payload.get("imageHeight") if isinstance(payload.get("imageHeight"), int) else None,
@@ -383,8 +419,7 @@ def update_admin_product(product_id: int):
             product.slug = _generate_unique_slug(str(payload["slug"]).strip(), exclude_id=product.id)
 
         if "audience" in payload:
-            aud = str(payload.get("audience") or "").strip().lower()[:20]
-            product.audience = aud or None
+            product.audience = _parse_audience(payload.get("audience"))
 
         if "fabric" in payload:
             fab = str(payload.get("fabric") or "").strip()[:160]

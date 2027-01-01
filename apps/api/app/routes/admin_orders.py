@@ -1,11 +1,12 @@
 from flask import Blueprint, jsonify, request
-from sqlalchemy import or_
+from sqlalchemy import and_, func, or_
 from app.extensions import db
-from app.models import Order
+from app.models import Order, Payment
 from app.routes.admin_auth import admin_required
 from app.services.orders import (
     OrderValidationError,
     VALID_ORDER_STATUSES,
+    expire_stale_khqr_orders,
     update_order_status,
 )
 from app.services.pagination import paginate_query
@@ -15,9 +16,32 @@ admin_orders_bp = Blueprint("admin_orders", __name__, url_prefix="/api/admin")
 VALID_ADMIN_ORDER_STATUSES = VALID_ORDER_STATUSES
 
 
+def _summarize_orders(query) -> dict:
+    def total_usd(filtered) -> float:
+        return float(
+            filtered.with_entities(func.coalesce(func.sum(Order.total), 0)).scalar()
+        )
+
+    paid = query.filter(
+        Order.status != "cancelled",
+        Order.payments.any(Payment.status == "paid"),
+    )
+    unpaid_cod = query.filter(
+        Order.status.in_(("processing", "shipped")),
+        Order.payments.any(and_(Payment.method == "cod", Payment.status == "pending")),
+    )
+    return {
+        "pendingPayment": query.filter(Order.status == "pending_payment").count(),
+        "paidRevenue": total_usd(paid),
+        "unpaidCodTotal": total_usd(unpaid_cod),
+        "unpaidCodCount": unpaid_cod.count(),
+    }
+
+
 @admin_orders_bp.get("/orders")
 @admin_required
 def list_admin_orders():
+    expire_stale_khqr_orders()
     query = db.session.query(Order)
 
     status = (request.args.get("status") or "").strip().lower()
@@ -39,17 +63,28 @@ def list_admin_orders():
             )
         )
 
+    summary = _summarize_orders(query)
     query = query.order_by(Order.created_at.desc(), Order.id.desc())
     try:
         orders, meta = paginate_query(query, request.args)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    return jsonify({"orders": [order.to_dict() for order in orders], **meta}), 200
+    return (
+        jsonify(
+            {
+                "orders": [order.to_dict() for order in orders],
+                "summary": summary,
+                **meta,
+            }
+        ),
+        200,
+    )
 
 
 @admin_orders_bp.get("/orders/<string:order_code>")
 @admin_required
 def get_admin_order(order_code: str):
+    expire_stale_khqr_orders()
     order = db.session.query(Order).filter_by(order_code=order_code).first()
     if order is None:
         return jsonify({"error": "Order not found"}), 404
@@ -59,6 +94,7 @@ def get_admin_order(order_code: str):
 @admin_orders_bp.patch("/orders/<string:order_code>/status")
 @admin_required
 def update_admin_order_status(order_code: str):
+    expire_stale_khqr_orders()
     query = db.session.query(Order).filter_by(order_code=order_code)
     if db.engine.dialect.name == "postgresql":
         query = query.with_for_update()

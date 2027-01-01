@@ -9,6 +9,13 @@ import {
   adminGetTaxonomies,
   adminUpdateProduct,
 } from "@/lib/api";
+import { FieldError, fieldErrorProps } from "@/components/FieldError";
+import {
+  distributeStock,
+  findDuplicateSize,
+  parseSizeLabels,
+  parseStockInput,
+} from "@/lib/sizeStock";
 import type {
   AdminTaxonomiesResponse,
   Audience,
@@ -22,8 +29,14 @@ interface AdminProductFormProps {
 }
 
 type FormErrors = Partial<
-  Record<"name" | "description" | "price" | "stock" | "image_url", string>
+  Record<
+    "name" | "description" | "price" | "stock" | "image_url" | "sizes",
+    string
+  >
 >;
+
+// Upper bound of the Numeric(10, 2) price column.
+const MAX_PRICE = 99999999.99;
 
 export default function AdminProductForm({
   mode,
@@ -79,7 +92,17 @@ export default function AdminProductForm({
       return next;
     }
   );
-  const [sizeStockDirty, setSizeStockDirty] = useState(false);
+  // Starts on for products with saved sizes, so saving never redistributes their stock.
+  const [sizeStockDirty, setSizeStockDirty] = useState(
+    Object.keys(initialProduct?.sizeStock ?? {}).length > 0
+  );
+  const [sizeStockErrors, setSizeStockErrors] = useState<
+    Record<string, string>
+  >({});
+  const [metadataOpen, setMetadataOpen] = useState(
+    Boolean(initialProduct?.sizes?.length)
+  );
+  const [acceptedImageUrl, setAcceptedImageUrl] = useState<string | null>(null);
 
   const [previewFailedUrl, setPreviewFailedUrl] = useState<string | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -135,6 +158,27 @@ export default function AdminProductForm({
     hasValidPreviewPrefix &&
     previewFailedUrl === trimmedImageUrl;
 
+  const sizeLabels = parseSizeLabels(sizesInput);
+  const usesSizeStock = sizeStockDirty && sizeLabels.length > 0;
+  const displayedSizeStock: Record<string, string> = usesSizeStock
+    ? Object.fromEntries(
+        sizeLabels.map((label) => [label, sizeStockInputs[label] ?? "0"])
+      )
+    : distributeStock(parseStockInput(stock) ?? 0, sizeLabels);
+  const sizeStockTotal = Object.values(displayedSizeStock).reduce(
+    (sum, value) => sum + (parseStockInput(value) ?? 0),
+    0
+  );
+
+  const validateSizeStock = (): Record<string, string> => {
+    if (!usesSizeStock) return {};
+    return Object.fromEntries(
+      sizeLabels
+        .filter((label) => parseStockInput(displayedSizeStock[label]) === null)
+        .map((label) => [label, "Enter a whole number of 0 or greater."])
+    );
+  };
+
   const validate = (): FormErrors => {
     const next: FormErrors = {};
     if (!name.trim()) {
@@ -143,23 +187,26 @@ export default function AdminProductForm({
     if (!description.trim()) {
       next.description = "Description is required.";
     }
-    const parsedPrice = Number(price);
-    if (price.trim() === "" || Number.isNaN(parsedPrice) || parsedPrice < 0) {
-      next.price = "Enter a valid price of 0 or greater.";
+    const roundedPrice = Number(Number(price).toFixed(2));
+    if (!(roundedPrice > 0)) {
+      next.price = "Enter a price greater than 0.";
+    } else if (roundedPrice > MAX_PRICE) {
+      next.price = "Price must be 99,999,999.99 or less.";
     }
-    const parsedStock = Number(stock);
-    if (
-      stock.trim() === "" ||
-      Number.isNaN(parsedStock) ||
-      !Number.isInteger(parsedStock) ||
-      parsedStock < 0
-    ) {
+    if (!usesSizeStock && parseStockInput(stock) === null) {
       next.stock = "Enter a whole number stock quantity of 0 or greater.";
+    }
+    const duplicateSize = findDuplicateSize(sizeLabels);
+    if (duplicateSize) {
+      next.sizes = `"${duplicateSize}" is listed twice. Size labels ignore letter case.`;
     }
     if (!trimmedImageUrl) {
       next.image_url = "Image URL is required.";
     } else if (!hasValidPreviewPrefix) {
       next.image_url = "Image URL must start with '/', 'http://', or 'https://'.";
+    } else if (showPreviewError && acceptedImageUrl !== trimmedImageUrl) {
+      next.image_url =
+        "This image did not load. Fix the URL or confirm below to save it anyway.";
     }
     return next;
   };
@@ -169,38 +216,23 @@ export default function AdminProductForm({
     setSubmitError(null);
 
     const validationErrors = validate();
+    const nextSizeStockErrors = validateSizeStock();
     setErrors(validationErrors);
-    if (Object.keys(validationErrors).length > 0) {
+    setSizeStockErrors(nextSizeStockErrors);
+    const hasSizeStockErrors = Object.keys(nextSizeStockErrors).length > 0;
+    if (Object.keys(validationErrors).length > 0 || hasSizeStockErrors) {
+      if (validationErrors.sizes || hasSizeStockErrors) {
+        setMetadataOpen(true);
+      }
+      setSubmitError("Fix the highlighted fields, then save again.");
       return;
     }
 
-    const sizes = sizesInput
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    const uniqueSizes = Array.from(new Set(sizes));
-    let sizeStockPayload: Record<string, number> | undefined;
-    if (
-      uniqueSizes.length > 0 &&
-      sizeStockDirty &&
-      Object.keys(sizeStockInputs).length > 0
-    ) {
-      sizeStockPayload = {};
-      for (const label of uniqueSizes) {
-        const rawVal = sizeStockInputs[label];
-        const parsed =
-          rawVal !== undefined && rawVal.trim() !== ""
-            ? Number.parseInt(rawVal, 10)
-            : 0;
-        sizeStockPayload[label] =
-          Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-      }
-    }
-
-    const effectiveStock = sizeStockPayload
-      ? Object.values(sizeStockPayload).reduce((sum, n) => sum + n, 0)
-      : Number.parseInt(stock, 10);
+    const sizeStockPayload = usesSizeStock
+      ? Object.fromEntries(
+          sizeLabels.map((label) => [label, Number(displayedSizeStock[label])])
+        )
+      : undefined;
 
     const cleanDept = department.trim().toLowerCase();
     const cleanSub = subcategory.trim().toLowerCase();
@@ -236,14 +268,14 @@ export default function AdminProductForm({
       title: name.trim(),
       description: description.trim(),
       price: Number(Number(price).toFixed(2)),
-      stock: effectiveStock,
+      stock: usesSizeStock ? sizeStockTotal : Number(stock),
       image_url: trimmedImageUrl,
       status,
       audience,
       ...categoryPayload,
       capsuleId: capsuleId.trim() || null,
       fabric: fabric.trim() || null,
-      sizes: uniqueSizes,
+      sizes: sizeLabels,
       ...(sizeStockPayload ? { sizeStock: sizeStockPayload } : {}),
     };
 
@@ -292,13 +324,11 @@ export default function AdminProductForm({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              aria-invalid={Boolean(errors.name)}
+              {...fieldErrorProps("product-name-error", errors.name)}
               placeholder="e.g. Heavyweight Linen Overshirt"
               className="w-full h-11 border border-border-strong bg-canvas px-3 text-sm text-ink focus:border-ink focus:bg-paper focus:outline-none"
             />
-            {errors.name && (
-              <p className="mt-1 text-xs font-mono text-error">{errors.name}</p>
-            )}
+            <FieldError id="product-name-error" message={errors.name} />
           </div>
 
           <div>
@@ -314,15 +344,11 @@ export default function AdminProductForm({
               required
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              aria-invalid={Boolean(errors.description)}
+              {...fieldErrorProps("product-description-error", errors.description)}
               placeholder="Describe the garment silhouette, fabric feel, and fit details."
               className="w-full border border-border-strong bg-canvas p-3 text-sm text-ink focus:border-ink focus:bg-paper focus:outline-none resize-y"
             />
-            {errors.description && (
-              <p className="mt-1 text-xs font-mono text-error">
-                {errors.description}
-              </p>
-            )}
+            <FieldError id="product-description-error" message={errors.description} />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -337,19 +363,16 @@ export default function AdminProductForm({
                 id="product-price"
                 type="number"
                 step="0.01"
-                min="0"
+                min="0.01"
+                max={MAX_PRICE}
                 required
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
-                aria-invalid={Boolean(errors.price)}
+                {...fieldErrorProps("product-price-error", errors.price)}
                 placeholder="48.00"
                 className="w-full h-11 border border-border-strong bg-canvas px-3 text-sm font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
               />
-              {errors.price && (
-                <p className="mt-1 text-xs font-mono text-error">
-                  {errors.price}
-                </p>
-              )}
+              <FieldError id="product-price-error" message={errors.price} />
             </div>
 
             <div>
@@ -365,17 +388,19 @@ export default function AdminProductForm({
                 step="1"
                 min="0"
                 required
-                value={stock}
+                readOnly={usesSizeStock}
+                value={usesSizeStock ? String(sizeStockTotal) : stock}
                 onChange={(e) => setStock(e.target.value)}
-                aria-invalid={Boolean(errors.stock)}
+                {...fieldErrorProps("product-stock-error", errors.stock)}
                 placeholder="20"
-                className="w-full h-11 border border-border-strong bg-canvas px-3 text-sm font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
+                className="w-full h-11 border border-border-strong bg-canvas px-3 text-sm font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none read-only:cursor-not-allowed read-only:bg-surface"
               />
-              {errors.stock && (
-                <p className="mt-1 text-xs font-mono text-error">
-                  {errors.stock}
+              {usesSizeStock && (
+                <p className="mt-1 text-[11px] font-mono text-ink-soft">
+                  Calculated from Stock Per Size below.
                 </p>
               )}
+              <FieldError id="product-stock-error" message={errors.stock} />
             </div>
 
             <div>
@@ -410,21 +435,34 @@ export default function AdminProductForm({
               required
               value={imageUrl}
               onChange={(e) => setImageUrl(e.target.value)}
-              aria-invalid={Boolean(errors.image_url)}
+              {...fieldErrorProps("product-image-url-error", errors.image_url)}
               placeholder="/collection/item.webp or https://example.com/item.jpg"
               className="w-full h-11 border border-border-strong bg-canvas px-3 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
             />
             <p className="mt-1 text-[11px] font-mono text-ink-soft">
               Accepts a site-relative path starting with / or an http(s) URL.
             </p>
-            {errors.image_url && (
-              <p className="mt-1 text-xs font-mono text-error">
-                {errors.image_url}
-              </p>
+            <FieldError id="product-image-url-error" message={errors.image_url} />
+            {showPreviewError && (
+              <label className="mt-2 flex min-h-[44px] cursor-pointer items-center gap-2 border border-terracotta/40 bg-terracotta/10 px-3 py-2 text-xs text-ink">
+                <input
+                  type="checkbox"
+                  checked={acceptedImageUrl === trimmedImageUrl}
+                  onChange={(e) =>
+                    setAcceptedImageUrl(e.target.checked ? trimmedImageUrl : null)
+                  }
+                  className="h-4 w-4 shrink-0 accent-terracotta"
+                />
+                The preview could not load this image. Save this URL anyway.
+              </label>
             )}
           </div>
 
-          <details className="border-t border-border pt-4 group">
+          <details
+            open={metadataOpen}
+            onToggle={(e) => setMetadataOpen(e.currentTarget.open)}
+            className="border-t border-border pt-4 group"
+          >
             <summary className="cursor-pointer text-xs font-mono uppercase tracking-wider text-ink hover:text-terracotta transition-colors list-none flex items-center justify-between">
               <span>Optional Catalog Metadata</span>
               <span className="text-ink-soft group-open:rotate-180 transition-transform">
@@ -597,62 +635,72 @@ export default function AdminProductForm({
                   type="text"
                   value={sizesInput}
                   onChange={(e) => setSizesInput(e.target.value)}
+                  {...fieldErrorProps("product-sizes-error", errors.sizes)}
                   placeholder="S, M, L, XL"
                   className="w-full h-10 border border-border-strong bg-canvas px-3 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
                 />
+                <FieldError id="product-sizes-error" message={errors.sizes} />
               </div>
 
-              {(() => {
-                const parsedLabels = Array.from(
-                  new Set(
-                    sizesInput
-                      .split(",")
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                  )
-                );
-                if (parsedLabels.length === 0) return null;
-                return (
-                  <div className="sm:col-span-2 space-y-2 border-t border-border pt-3">
-                    <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
-                      Stock Per Size (updates total stock when edited)
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      {parsedLabels.map((label) => (
-                        <div key={label}>
-                          <label
-                            htmlFor={`size-stock-${label}`}
-                            className="block text-[10px] font-mono uppercase text-ink-soft mb-1"
-                          >
-                            {label}
-                          </label>
-                          <input
-                            id={`size-stock-${label}`}
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={sizeStockInputs[label] ?? "0"}
-                            onChange={(e) => {
-                              const nextMap = {
-                                ...sizeStockInputs,
-                                [label]: e.target.value,
-                              };
-                              setSizeStockInputs(nextMap);
-                              setSizeStockDirty(true);
-                              const total = parsedLabels.reduce((sum, key) => {
-                                const val = Number.parseInt(nextMap[key] ?? "0", 10);
-                                return sum + (Number.isFinite(val) && val >= 0 ? val : 0);
-                              }, 0);
-                              setStock(String(total));
-                            }}
-                            className="w-full h-9 border border-border-strong bg-canvas px-2.5 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
-                          />
-                        </div>
-                      ))}
-                    </div>
+              {sizeLabels.length > 0 && (
+                <div className="sm:col-span-2 space-y-2 border-t border-border pt-3">
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
+                    Stock Per Size
+                  </p>
+                  <p className="text-[11px] font-mono text-ink-soft">
+                    {usesSizeStock
+                      ? "Total stock is the sum of these sizes."
+                      : "Total stock will be split across sizes as shown. Edit a size to set it yourself."}
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {sizeLabels.map((label, idx) => (
+                      <div key={label}>
+                        <label
+                          htmlFor={`size-stock-${idx}`}
+                          className="block text-[10px] font-mono text-ink-soft mb-1"
+                        >
+                          {label}
+                        </label>
+                        <input
+                          id={`size-stock-${idx}`}
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={displayedSizeStock[label]}
+                          onChange={(e) => {
+                            setSizeStockInputs({
+                              ...displayedSizeStock,
+                              [label]: e.target.value,
+                            });
+                            setSizeStockDirty(true);
+                          }}
+                          {...fieldErrorProps(
+                            `size-stock-${idx}-error`,
+                            sizeStockErrors[label]
+                          )}
+                          className="w-full min-h-[44px] border border-border-strong bg-canvas px-2.5 text-xs font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none aria-invalid:border-error"
+                        />
+                        <FieldError
+                          id={`size-stock-${idx}-error`}
+                          message={sizeStockErrors[label]}
+                        />
+                      </div>
+                    ))}
                   </div>
-                );
-              })()}
+                  {usesSizeStock && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStock(String(sizeStockTotal));
+                        setSizeStockDirty(false);
+                      }}
+                      className="min-h-[44px] cursor-pointer text-[11px] font-mono text-ink underline underline-offset-4 hover:text-terracotta"
+                    >
+                      Split total evenly and edit total stock instead
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </details>
         </div>
