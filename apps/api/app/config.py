@@ -69,6 +69,13 @@ def build_config() -> dict:
     default_demo = "false" if is_production else "true"
     database_uri = normalize_database_url(os.getenv("DATABASE_URL"))
     is_serverless = bool(os.getenv("VERCEL"))
+    telegram_chat_ids = [
+        chat_id.strip()
+        for chat_id in _first_non_empty_env(
+            "TELEGRAM_ADMIN_CHAT_IDS", "TELEGRAM_ADMIN_CHAT_ID"
+        ).split(",")
+        if chat_id.strip()
+    ]
 
     return {
         "SECRET_KEY": os.getenv("SECRET_KEY", "dev-secret-change-me"),
@@ -110,4 +117,17 @@ def build_config() -> dict:
         ).lower()
         == "true",
         "KHQR_EXPIRY_MINUTES": int(os.getenv("KHQR_EXPIRY_MINUTES", "30")),
+        "APP_PUBLIC_URL": _first_non_empty_env("APP_PUBLIC_URL").rstrip("/"),
+        "TELEGRAM_BOT_TOKEN": _first_non_empty_env("TELEGRAM_BOT_TOKEN"),
+        "TELEGRAM_ADMIN_CHAT_IDS": telegram_chat_ids,
+        "SUPABASE_URL": _first_non_empty_env("SUPABASE_URL").rstrip("/"),
+        "SUPABASE_PUBLISHABLE_KEY": _first_non_empty_env(
+            "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY"
+        ),
+        "SUPABASE_SECRET_KEY": _first_non_empty_env(
+            "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"
+        ),
+        "SUPABASE_ADMIN_ALERTS_TOPIC": _first_non_empty_env(
+            "SUPABASE_ADMIN_ALERTS_TOPIC"
+        ),
     }

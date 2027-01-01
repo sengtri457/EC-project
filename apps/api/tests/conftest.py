@@ -24,6 +24,13 @@ def app():
             "BAKONG_MERCHANT_NAME": "Clothes Shop",
             "BAKONG_MERCHANT_CITY": "Phnom Penh",
             "BAKONG_API_TOKEN": "",
+            "APP_PUBLIC_URL": "",
+            "TELEGRAM_BOT_TOKEN": "",
+            "TELEGRAM_ADMIN_CHAT_IDS": [],
+            "SUPABASE_URL": "",
+            "SUPABASE_PUBLISHABLE_KEY": "",
+            "SUPABASE_SECRET_KEY": "",
+            "SUPABASE_ADMIN_ALERTS_TOPIC": "",
         }
     )
     with application.app_context():
