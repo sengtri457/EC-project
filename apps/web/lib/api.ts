@@ -1,4 +1,7 @@
 import {
+  AdminAlert,
+  AdminAlertsResponse,
+  AdminRealtimeConfig,
   AdminListParams,
   AdminOrdersResponse,
   AdminProductPayload,
@@ -468,4 +471,44 @@ export async function adminUpdateOrderStatus(
     }
   );
   return data.order;
+}
+
+export async function adminGetAlerts(params?: {
+  limit?: number;
+  unreadOnly?: boolean;
+}): Promise<AdminAlertsResponse> {
+  const query = buildQueryString({
+    limit: params?.limit ? String(params.limit) : undefined,
+    unread_only: params?.unreadOnly ? "true" : undefined,
+  });
+  return clientFetch<AdminAlertsResponse>(`/api/admin/alerts${query}`);
+}
+
+export async function adminGetRealtimeConfig(): Promise<AdminRealtimeConfig> {
+  return clientFetch<AdminRealtimeConfig>("/api/admin/alerts/realtime-config");
+}
+
+export async function adminMarkAlertRead(
+  alertId: number
+): Promise<{ alert: AdminAlert; unreadCount: number }> {
+  return clientFetch<{ alert: AdminAlert; unreadCount: number }>(
+    `/api/admin/alerts/${alertId}/read`,
+    { method: "PATCH" }
+  );
+}
+
+export async function adminMarkAllAlertsRead(): Promise<{
+  updated: number;
+  unreadCount: number;
+}> {
+  return clientFetch<{ updated: number; unreadCount: number }>(
+    "/api/admin/alerts/read-all",
+    { method: "POST" }
+  );
+}
+
+export async function adminSendTestTelegramAlert(): Promise<{ ok: boolean }> {
+  return clientFetch<{ ok: boolean }>("/api/admin/alerts/test-telegram", {
+    method: "POST",
+  });
 }
