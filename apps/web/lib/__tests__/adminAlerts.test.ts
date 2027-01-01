@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   formatAlertRelativeTime,
@@ -54,5 +56,21 @@ describe("adminAlerts helpers", () => {
     expect(formatAlertRelativeTime("2026-12-30T12:02:00Z", nowMs)).toBe("3m ago");
     expect(formatAlertRelativeTime("2026-12-30T10:05:00Z", nowMs)).toBe("2h ago");
     expect(formatAlertRelativeTime(null, nowMs)).toBe("");
+  });
+});
+
+const readWeb = (rel: string) =>
+  readFileSync(resolve(process.cwd(), rel), "utf8");
+
+describe("AdminAlertsContext wiring", () => {
+  it("subscribes to Supabase Broadcast with fallback polling and cleans up", () => {
+    const ctx = readWeb("context/AdminAlertsContext.tsx");
+    expect(ctx).toContain("createClient");
+    expect(ctx).toContain("adminGetRealtimeConfig");
+    expect(ctx).toContain("adminGetAlerts");
+    expect(ctx).toContain("removeChannel");
+    expect(ctx).toContain("visibilityState");
+    expect(ctx).toContain("playAdminAlertChime");
+    expect(ctx).not.toContain("postgres_changes");
   });
 });
