@@ -7,10 +7,8 @@ export const dynamic = "force-dynamic";
 const CATEGORY_PATHS = [
   "/catalog?audience=men",
   "/catalog?audience=women",
-  "/catalog?audience=unisex",
   "/catalog?dept=clothes",
   "/catalog?dept=shoes",
-  "/catalog?dept=accessories",
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {

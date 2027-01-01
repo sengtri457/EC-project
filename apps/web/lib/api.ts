@@ -332,6 +332,15 @@ export async function customerChangePassword(
   });
 }
 
+export async function subscribeToNewsletter(
+  email: string
+): Promise<{ alreadySubscribed: boolean }> {
+  return clientFetch<{ alreadySubscribed: boolean }>("/api/newsletter", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
 export async function customerGetOrders(params?: {
   status?: string;
   page?: number;

@@ -21,6 +21,7 @@ const DEFAULT_FILTERS: CatalogInitialFilters = {
   audience: "all",
   department: "all",
   subcategory: "all",
+  capsule: "all",
   q: "",
   sort: "featured",
 };
@@ -31,6 +32,7 @@ function serializeFilters(filters: CatalogInitialFilters): string {
   if (filters.department !== "all") params.set("dept", filters.department);
   if (filters.subcategory !== "all")
     params.set("subcategory", filters.subcategory);
+  if (filters.capsule !== "all") params.set("capsule", filters.capsule);
   if (filters.q.trim()) params.set("q", filters.q.trim());
   if (filters.sort !== "featured") params.set("sort", filters.sort);
   return params.toString();
@@ -41,6 +43,7 @@ function parseFiltersFromSearch(search: string): CatalogInitialFilters {
   const aud = (params.get("audience") || "").toLowerCase();
   const dept = (params.get("dept") || params.get("department") || "").toLowerCase();
   const sub = (params.get("subcategory") || "").toLowerCase();
+  const capsule = (params.get("capsule") || "").trim().toLowerCase();
   const q = params.get("q") || params.get("search") || "";
   const sort = (params.get("sort") || "").toLowerCase();
 
@@ -52,6 +55,7 @@ function parseFiltersFromSearch(search: string): CatalogInitialFilters {
       ? (dept as Department)
       : "all",
     subcategory: (sub || "all") as Subcategory,
+    capsule: capsule || "all",
     q,
     sort:
       sort === "price-asc" || sort === "price-desc" || sort === "featured"
@@ -75,6 +79,9 @@ export default function CatalogClient({
   const [selectedSubcategory, setSelectedSubcategory] = useState<Subcategory>(
     initialFilters.subcategory
   );
+  const [selectedCapsule, setSelectedCapsule] = useState(
+    initialFilters.capsule
+  );
   const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc">(
     initialFilters.sort
   );
@@ -97,6 +104,7 @@ export default function CatalogClient({
     setSelectedAudience(initialFilters.audience);
     setSelectedDepartment(initialFilters.department);
     setSelectedSubcategory(initialFilters.subcategory);
+    setSelectedCapsule(initialFilters.capsule);
     setSortBy(initialFilters.sort);
     setLoadError(null);
   }, [initialProducts, initialFilters]);
@@ -108,6 +116,7 @@ export default function CatalogClient({
     setSelectedAudience(parsed.audience);
     setSelectedDepartment(parsed.department);
     setSelectedSubcategory(parsed.subcategory);
+    setSelectedCapsule(parsed.capsule);
     setSearchQuery(parsed.q);
     setSortBy(parsed.sort);
   }, []);
@@ -147,6 +156,7 @@ export default function CatalogClient({
           dept: filters.department !== "all" ? filters.department : undefined,
           subcategory:
             filters.subcategory !== "all" ? filters.subcategory : undefined,
+          capsule: filters.capsule !== "all" ? filters.capsule : undefined,
           sort: filters.sort,
         });
         if (requestId === fetchCounterRef.current) {
@@ -170,6 +180,7 @@ export default function CatalogClient({
       audience: selectedAudience,
       department: selectedDepartment,
       subcategory: selectedSubcategory,
+      capsule: selectedCapsule,
       q: searchQuery,
       sort: sortBy,
     };
@@ -195,6 +206,7 @@ export default function CatalogClient({
     selectedAudience,
     selectedDepartment,
     selectedSubcategory,
+    selectedCapsule,
     searchQuery,
     sortBy,
     fetchFilteredProducts,
@@ -205,6 +217,7 @@ export default function CatalogClient({
     setSelectedAudience("all");
     setSelectedDepartment("all");
     setSelectedSubcategory("all");
+    setSelectedCapsule("all");
     setSortBy("featured");
   };
 
@@ -214,6 +227,7 @@ export default function CatalogClient({
         audience: selectedAudience,
         department: selectedDepartment,
         subcategory: selectedSubcategory,
+        capsule: selectedCapsule,
         q: searchQuery,
         sort: sortBy,
       },
@@ -256,6 +270,7 @@ export default function CatalogClient({
           onSelectDepartment={setSelectedDepartment}
           selectedSubcategory={selectedSubcategory}
           onSelectSubcategory={setSelectedSubcategory}
+          selectedCapsule={selectedCapsule}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           sortBy={sortBy}

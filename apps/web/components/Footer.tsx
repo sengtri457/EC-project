@@ -3,15 +3,39 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { ApiError, subscribeToNewsletter } from "@/lib/api";
+import { CONTACT_EMAIL } from "@/lib/seo";
+import { isValidEmail } from "@/lib/validation";
 
 export default function Footer() {
   const [email, setEmail] = useState("");
-  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (email.trim() && email.includes("@")) {
-      setIsSubscribed(true);
+    setError(null);
+    if (!isValidEmail(email)) {
+      setError("Enter a valid email address (e.g. name@example.com).");
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const { alreadySubscribed } = await subscribeToNewsletter(email.trim());
+      setSuccessMessage(
+        alreadySubscribed
+          ? "This email is already subscribed. You will keep receiving drop previews and restock alerts."
+          : "You are subscribed for capsule drop previews and restock alerts."
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to subscribe right now. Please try again."
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -69,37 +93,52 @@ export default function Footer() {
             </div>
 
             <div className="mt-5">
-              {isSubscribed ? (
-                <div className="rounded border border-sage/40 bg-sage/10 p-3.5 text-xs font-mono text-paper">
+              {successMessage ? (
+                <div role="status" className="rounded border border-sage/40 bg-sage/10 p-3.5 text-xs font-mono text-paper">
                   <div className="flex items-center gap-2 text-emerald-400">
                     <span>✓</span>
                     <span className="font-semibold uppercase tracking-wider">Welcome to the Capsule</span>
                   </div>
                   <p className="mt-1 text-[11px] text-paper/80">
-                    You are subscribed for capsule drop previews and restock alerts.
+                    {successMessage}
                   </p>
                 </div>
               ) : (
-                <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-2">
+                <form onSubmit={handleSubscribe} noValidate className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="email"
                     required
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setError(null);
+                    }}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error ? "newsletter-error" : undefined}
                     placeholder="Enter email for private drops..."
                     aria-label="Email address for private drops"
-                    className="flex-1 rounded-none border border-paper/20 bg-paper/5 px-3.5 py-2.5 text-xs text-paper placeholder:text-paper/40 focus:border-paper focus:bg-paper/10 focus:outline-none font-mono transition-colors"
+                    className="min-h-[44px] flex-1 rounded-none border border-paper/20 bg-paper/5 px-3.5 py-2.5 text-xs text-paper placeholder:text-paper/40 focus:border-paper focus:bg-paper/10 focus:outline-none font-mono transition-colors"
                   />
                   <button
                     type="submit"
-                    className="type-label cursor-pointer whitespace-nowrap bg-paper px-5 py-2.5 text-xs tracking-wider text-ink hover:bg-ctrl-red hover:text-paper transition-colors font-medium shrink-0"
+                    disabled={isSubmitting}
+                    className="type-label min-h-[44px] cursor-pointer whitespace-nowrap bg-paper px-5 py-2.5 text-xs tracking-wider text-ink hover:bg-ctrl-red hover:text-paper transition-colors font-medium shrink-0 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Join Capsule
+                    {isSubmitting ? "Joining..." : "Join Capsule"}
                   </button>
                 </form>
               )}
-              <span className="mt-2.5 block text-[10px] text-paper/40 font-mono">
-                No spam. Unsubscribe anytime with one tap.
+              {error && (
+                <p
+                  id="newsletter-error"
+                  role="alert"
+                  className="mt-2 text-xs font-mono text-rose-tint"
+                >
+                  {error}
+                </p>
+              )}
+              <span className="mt-2.5 block text-[11px] text-paper/60 font-mono">
+                To unsubscribe, email {CONTACT_EMAIL}.
               </span>
             </div>
           </div>
@@ -137,26 +176,10 @@ export default function Footer() {
               </li>
               <li>
                 <Link
-                  href="/catalog?audience=unisex"
-                  className="text-paper/75 hover:text-paper hover:translate-x-0.5 inline-flex transition-all"
-                >
-                  Modern Unisex
-                </Link>
-              </li>
-              <li>
-                <Link
                   href="/catalog?dept=shoes"
                   className="text-paper/75 hover:text-paper hover:translate-x-0.5 inline-flex transition-all"
                 >
                   Curated Footwear
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/catalog?dept=accessories"
-                  className="text-paper/75 hover:text-paper hover:translate-x-0.5 inline-flex transition-all"
-                >
-                  Capsule Accessories
                 </Link>
               </li>
               <li>
@@ -236,10 +259,10 @@ export default function Footer() {
                   Hotline: +855 (0) 12 345 678
                 </a>
                 <a
-                  href="mailto:concierge@clothesbrand.com"
+                  href={`mailto:${CONTACT_EMAIL}`}
                   className="hover:text-ctrl-red transition-colors block mt-0.5 text-paper/60"
                 >
-                  concierge@clothesbrand.com
+                  {CONTACT_EMAIL}
                 </a>
               </li>
             </ul>

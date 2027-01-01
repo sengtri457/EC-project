@@ -6,6 +6,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
+import { CONTACT_EMAIL } from "@/lib/seo";
+
+// Each term must match at least one seeded product (checked in storefrontConsistency.test.ts).
+const TRENDING_SEARCHES = [
+  "Raw Denim",
+  "Corduroy Overshirt",
+  "Zip Hoodie",
+  "Carpenter Denim",
+  "Mohair Cardigan",
+  "Wool Overcoat",
+];
 
 type MegaMenuKey = "men" | "women" | "footwear" | null;
 
@@ -197,7 +208,7 @@ export default function Header() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search pieces, fabrics, styles, or collections (e.g. linen shirt, denim, relaxed blazer)..."
+                  placeholder="Search pieces, fabrics, styles, or collections (e.g. denim, hoodie, cardigan)..."
                   className="w-full bg-transparent text-xs sm:text-sm font-sans tracking-tight text-ink placeholder:text-placeholder focus:outline-none"
                 />
                 {searchQuery.trim().length > 0 && (
@@ -249,14 +260,7 @@ export default function Header() {
                 <span className="text-[10px] font-mono uppercase tracking-widest text-ink-soft mr-1">
                   Trending:
                 </span>
-                {[
-                  "Linen Overshirt",
-                  "Raw Denim",
-                  "Relaxed Blazer",
-                  "Heavyweight Tee",
-                  "Kampot Robe",
-                  "Khmer Kroma",
-                ].map((tag) => (
+                {TRENDING_SEARCHES.map((tag) => (
                   <button
                     key={tag}
                     type="button"
@@ -622,19 +626,6 @@ export default function Header() {
                           Curated Footwear &amp; Icons
                         </button>
                       </li>
-                      <li>
-                        <button
-                          onClick={() =>
-                            navigateFilter({
-                              audience: "men",
-                              dept: "accessories",
-                            })
-                          }
-                          className="text-ink hover:text-ctrl-red transition-colors block text-left"
-                        >
-                          Signature Leather Accessories
-                        </button>
-                      </li>
                       <li className="pt-2">
                         <button
                           onClick={() => navigateFilter({ audience: "men" })}
@@ -696,19 +687,6 @@ export default function Header() {
                           onClick={() =>
                             navigateFilter({
                               audience: "women",
-                              subcategory: "tshirt",
-                            })
-                          }
-                          className="text-ink hover:text-ctrl-red transition-colors block text-left"
-                        >
-                          Organic Cotton Everyday Tees
-                        </button>
-                      </li>
-                      <li>
-                        <button
-                          onClick={() =>
-                            navigateFilter({
-                              audience: "women",
                               subcategory: "sweater",
                             })
                           }
@@ -748,7 +726,7 @@ export default function Header() {
 
                   <div className="col-span-3 space-y-4">
                     <h3 className="text-[10px] font-mono uppercase tracking-widest text-ink-soft border-b border-border pb-2">
-                      Silhouettes &amp; Footwear
+                      Silhouettes
                     </h3>
                     <ul className="space-y-2.5 text-xs">
                       <li>
@@ -762,29 +740,6 @@ export default function Header() {
                           className="text-ink hover:text-ctrl-red transition-colors block text-left"
                         >
                           Relaxed Pleated Trousers
-                        </button>
-                      </li>
-                      <li>
-                        <button
-                          onClick={() =>
-                            navigateFilter({ audience: "women", dept: "shoes" })
-                          }
-                          className="text-ink hover:text-ctrl-red transition-colors block text-left"
-                        >
-                          Curated Low-Profile Trainers
-                        </button>
-                      </li>
-                      <li>
-                        <button
-                          onClick={() =>
-                            navigateFilter({
-                              audience: "women",
-                              dept: "accessories",
-                            })
-                          }
-                          className="text-ink hover:text-ctrl-red transition-colors block text-left"
-                        >
-                          Minimalist Wool Scarves &amp; Hats
                         </button>
                       </li>
                       <li className="pt-2">
@@ -848,38 +803,12 @@ export default function Header() {
                           onClick={() =>
                             navigateFilter({
                               dept: "shoes",
-                              subcategory: "lifestyle",
-                            })
-                          }
-                          className="text-ink hover:text-ctrl-red transition-colors block text-left"
-                        >
-                          Low-Profile Retro Trainers
-                        </button>
-                      </li>
-                      <li>
-                        <button
-                          onClick={() =>
-                            navigateFilter({
-                              dept: "shoes",
                               subcategory: "running",
                             })
                           }
                           className="text-ink hover:text-ctrl-red transition-colors block text-left"
                         >
                           Heritage Runner Silhouettes
-                        </button>
-                      </li>
-                      <li>
-                        <button
-                          onClick={() =>
-                            navigateFilter({
-                              dept: "shoes",
-                              subcategory: "basketball",
-                            })
-                          }
-                          className="text-ink hover:text-ctrl-red transition-colors block text-left"
-                        >
-                          Court Heritage Icons
                         </button>
                       </li>
                       <li className="pt-2">
@@ -1016,6 +945,13 @@ export default function Header() {
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               <Link
+                href="/catalog"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="flex min-h-[44px] items-center border-b border-border text-xs font-semibold uppercase tracking-wider text-ink"
+              >
+                Catalog
+              </Link>
+              <Link
                 href="/#pieces"
                 onClick={() => setIsMobileMenuOpen(false)}
                 className="flex items-center justify-between py-2 text-xs font-semibold uppercase tracking-wider text-ink border-b border-border"
@@ -1115,18 +1051,6 @@ export default function Header() {
                       onClick={() =>
                         navigateFilter({
                           audience: "women",
-                          subcategory: "tshirt",
-                        })
-                      }
-                      className="block text-left py-1 hover:text-ink cursor-pointer"
-                    >
-                      Organic Cotton Tops
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigateFilter({
-                          audience: "women",
                           subcategory: "sweater",
                         })
                       }
@@ -1162,18 +1086,6 @@ export default function Header() {
                 </button>
                 {mobileAccordion === "shoes" && (
                   <div className="pl-3 pt-2 space-y-2 text-xs text-ink-soft">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigateFilter({
-                          dept: "shoes",
-                          subcategory: "lifestyle",
-                        })
-                      }
-                      className="block text-left py-1 hover:text-ink cursor-pointer"
-                    >
-                      Lifestyle Classics
-                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -1233,7 +1145,7 @@ export default function Header() {
                 <span className="font-semibold text-ink">USD ($) / KHR (៛)</span>
               </div>
               <div>
-                <span>Concierge: concierge@clothesbrand.com</span>
+                <span>Concierge: {CONTACT_EMAIL}</span>
               </div>
             </div>
           </div>

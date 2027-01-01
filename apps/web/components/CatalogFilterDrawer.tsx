@@ -10,6 +10,7 @@ interface CatalogFilterDrawerProps {
   onSelectDepartment: (d: Department) => void;
   selectedSubcategory: Subcategory;
   onSelectSubcategory: (s: Subcategory) => void;
+  selectedCapsule: string;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   sortBy: "featured" | "price-asc" | "price-desc";
@@ -77,6 +78,7 @@ export default function CatalogFilterDrawer({
   onSelectDepartment,
   selectedSubcategory,
   onSelectSubcategory,
+  selectedCapsule,
   searchQuery,
   onSearchChange,
   sortBy,
@@ -103,12 +105,16 @@ export default function CatalogFilterDrawer({
     };
   }, [isOpen]);
 
-  const activeFilterCount =
-    (selectedAudience !== "all" ? 1 : 0) +
-    (selectedDepartment !== "all" ? 1 : 0) +
-    (selectedSubcategory !== "all" ? 1 : 0);
-
-  const hasFilters = activeFilterCount > 0 || Boolean(searchQuery.trim());
+  const activeFilters = [
+    selectedAudience,
+    selectedDepartment,
+    selectedSubcategory,
+    selectedCapsule,
+  ].filter((value) => value !== "all");
+  const activeFilterCount = activeFilters.length;
+  const activeLabels = searchQuery.trim()
+    ? [...activeFilters, `"${searchQuery.trim()}"`]
+    : activeFilters;
   const currentSubcategories = SUBCATEGORIES_MAP[selectedDepartment];
 
   return (
@@ -151,18 +157,16 @@ export default function CatalogFilterDrawer({
           </button>
 
           {/* Active summary pill if filtered */}
-          {hasFilters && (
+          {activeLabels.length > 0 && (
             <div className="flex items-center gap-2 text-xs font-mono bg-paper border border-border px-3 py-1.5">
               <span className="text-ink-soft uppercase text-[10px]">Active:</span>
               <span className="font-bold text-ink uppercase">
-                {selectedAudience !== "all" && `${selectedAudience} • `}
-                {selectedDepartment !== "all" && `${selectedDepartment} • `}
-                {selectedSubcategory !== "all" && `${selectedSubcategory}`}
-                {activeFilterCount === 0 && `"${searchQuery}"`}
+                {activeLabels.join(" • ")}
               </span>
               <button
                 type="button"
                 onClick={onReset}
+                aria-label="Clear all filters"
                 title="Clear all filters"
                 className="ml-1 text-ctrl-red hover:text-ink transition-colors font-bold cursor-pointer"
               >

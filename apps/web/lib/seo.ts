@@ -2,6 +2,7 @@ import { FREE_PP_SHIPPING_THRESHOLD } from "@/lib/pricing";
 import type { Product } from "@/types";
 
 export const SITE_NAME = "ClothesDev";
+export const CONTACT_EMAIL = "concierge@clothesdev.com";
 export const SITE_DEFAULT_TITLE = "ClothesDev | Minimalism in Everyday Wear";
 export const SITE_DEFAULT_DESCRIPTION =
   "Curated wardrobe essentials crafted from breathable sustainable fabrics for everyday wear, with Phnom Penh express delivery and Bakong KHQR checkout.";
@@ -93,7 +94,7 @@ export function buildOrganizationJsonLd() {
     name: SITE_NAME,
     url: origin,
     logo: toAbsoluteUrl("/images/logoDevs.png"),
-    email: "concierge@clothesbrand.com",
+    email: CONTACT_EMAIL,
     telephone: "+85512345678",
     address: {
       "@type": "PostalAddress",

@@ -56,6 +56,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     from app.routes.admin_products import admin_products_bp
     from app.routes.customer_auth import customer_auth_bp
     from app.routes.health import health_bp
+    from app.routes.newsletter import newsletter_bp
     from app.routes.orders import orders_bp
     from app.routes.products import products_bp
     from app.seed import register_cli
@@ -63,6 +64,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(health_bp)
     app.register_blueprint(orders_bp)
     app.register_blueprint(products_bp)
+    app.register_blueprint(newsletter_bp)
     app.register_blueprint(customer_auth_bp)
     app.register_blueprint(admin_auth_bp)
     app.register_blueprint(admin_products_bp)
