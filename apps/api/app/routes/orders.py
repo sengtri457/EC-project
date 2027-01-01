@@ -10,6 +10,7 @@ from app.routes.customer_auth import (
     get_authenticated_customer,
 )
 from app.services.khqr import check_bakong_payment
+from app.services.notifications import emit_order_alert
 from app.services.orders import (
     OrderValidationError,
     build_khqr_payload_for_order,
@@ -36,6 +37,13 @@ def _prune_lookup_attempts(client_key: str, now: float) -> list[float]:
     else:
         _LOOKUP_ATTEMPTS.pop(client_key, None)
     return recent
+
+
+def _get_order_for_update(order_code: str) -> Order | None:
+    query = db.session.query(Order).filter_by(order_code=order_code)
+    if db.engine.dialect.name == "postgresql":
+        query = query.with_for_update()
+    return query.first()
 
 
 def _has_order_access(order) -> bool:
@@ -178,10 +186,7 @@ def cancel_order(order_code: str):
         return jsonify({"error": "Origin not allowed"}), 403
 
     expire_stale_khqr_orders()
-    query = db.session.query(Order).filter_by(order_code=order_code)
-    if db.engine.dialect.name == "postgresql":
-        query = query.with_for_update()
-    order = query.first()
+    order = _get_order_for_update(order_code)
     if order is None:
         return jsonify({"error": "Order not found"}), 404
     if not _has_order_access(order):
@@ -205,7 +210,7 @@ def verify_order_khqr(order_code: str):
         return jsonify({"error": "Origin not allowed"}), 403
 
     expire_stale_khqr_orders()
-    order = get_order_by_code(order_code)
+    order = _get_order_for_update(order_code)
     if order is None:
         return jsonify({"error": "Order not found"}), 404
     if not _has_order_access(order):
@@ -240,6 +245,7 @@ def verify_order_khqr(order_code: str):
         payment.paid_at = datetime.now(timezone.utc)
         order.status = "paid"
         db.session.commit()
+        emit_order_alert(order, "payment_confirmed", current_app.config)
 
     return (
         jsonify(
@@ -262,7 +268,7 @@ def confirm_order_khqr_demo(order_code: str):
         return jsonify({"error": "Demo KHQR confirmation is disabled"}), 403
 
     expire_stale_khqr_orders()
-    order = get_order_by_code(order_code)
+    order = _get_order_for_update(order_code)
     if order is None:
         return jsonify({"error": "Order not found"}), 404
     if not _has_order_access(order):
@@ -281,5 +287,6 @@ def confirm_order_khqr_demo(order_code: str):
         payment.paid_at = datetime.now(timezone.utc)
         order.status = "paid"
         db.session.commit()
+        emit_order_alert(order, "payment_confirmed", current_app.config)
 
     return jsonify({"confirmed": True, "order": order.to_dict()}), 200

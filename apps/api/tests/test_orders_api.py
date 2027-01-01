@@ -1026,3 +1026,83 @@ def test_product_reads_expire_stale_khqr_orders_and_restore_stock(
     refreshed = db.session.query(Order).filter_by(order_code=order_code).one()
     assert refreshed.status == "cancelled"
     assert refreshed.latest_payment.status == "expired"
+
+
+def test_order_creation_and_khqr_confirm_emit_idempotent_admin_alerts(
+    app, client, monkeypatch
+):
+    from app.models import AdminAlert
+    from app.services import notifications as notif_service
+
+    _seed(monkeypatch)
+    emitted = []
+    monkeypatch.setattr(
+        notif_service,
+        "send_telegram_message",
+        lambda text, cfg: (emitted.append(("tg", text)) or True, None),
+    )
+    monkeypatch.setattr(
+        notif_service,
+        "publish_supabase_admin_signal",
+        lambda event, payload, cfg: emitted.append(("sb", payload)) or True,
+    )
+    app.config["TELEGRAM_BOT_TOKEN"] = "123:test"
+    app.config["TELEGRAM_ADMIN_CHAT_IDS"] = ["1001"]
+
+    resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(paymentMethod="khqr"),
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+        },
+    )
+    assert resp.status_code == 201
+    body = resp.get_json()
+    order_code = body["order"]["id"]
+    token = body["receiptToken"]
+
+    created_alerts = db.session.query(AdminAlert).filter_by(order_code=order_code).all()
+    assert len(created_alerts) == 1
+    assert created_alerts[0].event_type == "order_created"
+
+    confirm_1 = client.post(f"/api/orders/{order_code}/khqr/confirm-demo?token={token}")
+    confirm_2 = client.post(f"/api/orders/{order_code}/khqr/confirm-demo?token={token}")
+    assert confirm_1.status_code == 200
+    assert confirm_2.status_code == 200
+
+    all_alerts = (
+        db.session.query(AdminAlert)
+        .filter_by(order_code=order_code)
+        .order_by(AdminAlert.id.asc())
+        .all()
+    )
+    assert [a.event_type for a in all_alerts] == ["order_created", "payment_confirmed"]
+    assert len([e for e in emitted if e[0] == "tg"]) == 2
+
+
+def test_khqr_verify_emits_payment_alert_once(app, client, monkeypatch):
+    from app.models import AdminAlert
+
+    _seed(monkeypatch)
+    resp = client.post(
+        "/api/orders",
+        json={
+            "customer": _base_customer(paymentMethod="khqr"),
+            "items": [{"productId": 1, "quantity": 1, "size": "M"}],
+        },
+    )
+    body = resp.get_json()
+    url = f"/api/orders/{body['order']['id']}/khqr/verify?token={body['receiptToken']}"
+    events = lambda: [
+        alert.event_type for alert in db.session.query(AdminAlert).order_by(AdminAlert.id)
+    ]
+
+    client.post(url)
+    assert events() == ["order_created"]
+
+    monkeypatch.setattr(
+        orders_route, "check_bakong_payment", lambda *args, **kwargs: {"paid": True}
+    )
+    assert client.post(url).get_json()["paid"] is True
+    assert client.post(url).get_json()["paid"] is True
+    assert events() == ["order_created", "payment_confirmed"]
