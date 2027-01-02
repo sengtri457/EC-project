@@ -10,7 +10,7 @@ Full-stack e-commerce monorepo pairing a **Next.js 16 (App Router SSR)** storefr
 - **Cart & Guest Checkout:** Persistent shopping bag drawer and `/cart` page with unified pricing (`$30` free Phnom Penh shipping threshold, VAT-included totals), required guest checkout fields (Full Name, Email Address, Phone Number, Shipping Address), and atomic stock validation/decrement in PostgreSQL.
 - **Hybrid Bakong KHQR Payments:** Generates EMVCo-compliant KHQR strings with `bakong-khqr` on the server and renders scannable QR codes with `qrcode.react`. Supports **Demo Mode** (instant confirmation endpoint for local grading) and **Live Mode** (Bakong API verification polling).
 - **DB-Backed Order Confirmation (SSR):** `/invoice/[orderId]` loads orders directly from PostgreSQL on the server with printable layout and standalone HTML invoice download.
-- **Login-Protected Admin Portal:** Session-authenticated `/admin` interface styled in the `Clothes™` editorial design system covering Admin Login (`/admin/login`), Product CRUD with live Image URL preview (`/admin/products`, `/admin/products/new`, `/admin/products/[id]/edit`), and Order History & Details with status updates (`/admin/orders`, `/admin/orders/[id]`).
+- **Login-Protected Admin Portal:** Dedicated session-authenticated `/admin` shell (collapsible dark sidebar, sticky topbar, isolated from storefront chrome) covering Admin Login (`/admin/login`), Dashboard Overview (`/admin/dashboard` with paid revenue KPIs, 7D/30D/90D sales chart, recent orders, top products, and low-stock watch), Product CRUD with live Image URL preview (`/admin/products`, `/admin/products/new`, `/admin/products/[id]/edit`), and Orders Pipeline with status tabs, payment/date filters, and guarded quick-action buttons (`/admin/orders`, `/admin/orders/[id]`).
 
 ## Architecture & Rendering Strategy
 
@@ -25,13 +25,14 @@ Browser requests hit Next.js on `http://localhost:3000`. Next.js Server Componen
 | `/cart` | Client (`○`) | Shopping bag management synced in `localStorage` |
 | `/checkout` | Client (`○`) | Guest checkout form, shipping calculation, and KHQR payment panel |
 | `/login` | Client (`○`) | Storefront customer account view |
-| `/admin` | Redirect (`307`) | Temporary HTTP `307` redirect to `/admin/products` |
+| `/admin` | Redirect (`307`) | Temporary HTTP `307` redirect to `/admin/dashboard` |
 | `/admin/login` | Client (`○`) | Administrator session sign-in |
+| `/admin/dashboard` | Client (`○`) | Revenue KPIs, 7D/30D/90D sales chart, recent orders, top products, low-stock watch |
 | `/admin/products` | Client (`○`) | Product table (ID, Name, Price, Stock, Status) with search and delete |
 | `/admin/products/new` | Client (`○`) | Create product form with live Image URL preview |
 | `/admin/products/[id]/edit` | Dynamic (`ƒ`) | Edit product record and Active/Inactive visibility |
-| `/admin/orders` | Client (`○`) | Order history table (Order ID, Customer, Phone, Total, Status, Date) |
-| `/admin/orders/[id]` | Dynamic (`ƒ`) | Purchased items, shipping address, payment info, and status updater |
+| `/admin/orders` | Client (`○`) | Orders pipeline with status tabs, payment/date filters, and quick-action transitions |
+| `/admin/orders/[id]` | Dynamic (`ƒ`) | Purchased items, shipping address, payment info, and guarded status actions |
 
 ### Database Schema (3NF)
 

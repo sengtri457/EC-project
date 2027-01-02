@@ -465,3 +465,56 @@ def test_admin_order_status_update_emits_signal_without_unread_alert(
     assert signals[-1][1]["eventType"] == "order_status_updated"
     assert signals[-1][1]["orderCode"] == order_code
     assert signals[-1][1]["status"] == "shipped"
+
+
+def test_admin_orders_payment_date_filters_and_status_counts(app, client, monkeypatch):
+    _seed_and_login(client, monkeypatch)
+
+    khqr_order = _place_order(client, "khqr", "filter-khqr@example.com")
+    cod_order = _place_order(client, "cod", "filter-cod@example.com")
+    old_order = _place_order(client, "khqr", "filter-old@example.com")
+
+    old_row = db.session.query(Order).filter_by(order_code=old_order["id"]).one()
+    old_row.created_at = datetime(2026, 11, 10, 5, 0, tzinfo=timezone.utc)
+    db.session.commit()
+
+    assert (
+        client.patch(
+            f"/api/admin/orders/{old_order['id']}/status", json={"status": "paid"}
+        ).status_code
+        == 200
+    )
+
+    assert client.get("/api/admin/orders?payment_method=bitcoin").status_code == 400
+    assert client.get("/api/admin/orders?date_from=2026-13-01").status_code == 400
+    assert client.get("/api/admin/orders?date_to=not-a-date").status_code == 400
+    assert (
+        client.get("/api/admin/orders?date_from=2026-12-10&date_to=2026-12-01").status_code
+        == 400
+    )
+
+    all_resp = client.get("/api/admin/orders?status=pending_payment").get_json()
+    assert [o["id"] for o in all_resp["orders"]] == [khqr_order["id"]]
+    # statusCounts stays scoped to pre-status filters so all tabs show real counts.
+    assert all_resp["statusCounts"] == {
+        "all": 3,
+        "pending_payment": 1,
+        "paid": 1,
+        "processing": 1,
+        "shipped": 0,
+        "delivered": 0,
+        "cancelled": 0,
+    }
+
+    cod_resp = client.get("/api/admin/orders?payment_method=cod").get_json()
+    assert [o["id"] for o in cod_resp["orders"]] == [cod_order["id"]]
+    assert cod_resp["statusCounts"]["all"] == 1
+    assert cod_resp["statusCounts"]["processing"] == 1
+    assert cod_resp["statusCounts"]["pending_payment"] == 0
+
+    nov_resp = client.get(
+        "/api/admin/orders?date_from=2026-11-10&date_to=2026-11-10"
+    ).get_json()
+    assert [o["id"] for o in nov_resp["orders"]] == [old_order["id"]]
+    assert nov_resp["statusCounts"]["paid"] == 1
+

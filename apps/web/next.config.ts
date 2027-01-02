@@ -20,7 +20,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/admin",
-        destination: "/admin/products",
+        destination: "/admin/dashboard",
         permanent: false,
       },
     ];

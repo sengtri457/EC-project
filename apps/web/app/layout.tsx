@@ -8,10 +8,7 @@ import {
   SITE_NAME,
   getSiteOrigin,
 } from "@/lib/seo";
-import Header from "@/components/Header";
-import Footer from "@/components/Footer";
-import Toast from "@/components/Toast";
-import CartDrawer from "@/components/CartDrawer";
+import StorefrontShell from "@/components/StorefrontShell";
 
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteOrigin()),
@@ -69,11 +66,7 @@ export default function RootLayout({
       >
         <AuthProvider>
           <CartProvider>
-            <Header />
-            <main className="flex-1">{children}</main>
-            <Footer />
-            <CartDrawer />
-            <Toast />
+            <StorefrontShell>{children}</StorefrontShell>
           </CartProvider>
         </AuthProvider>
       </body>

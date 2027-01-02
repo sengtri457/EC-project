@@ -68,29 +68,29 @@ export default function AdminEditProductPage() {
   }, [isValidId, productId]);
 
   return (
-    <div className="space-y-6">
-      <div className="border-b-2 border-ink pb-5">
+    <div className="space-y-6 pb-6">
+      <div className="rounded-2xl border border-neutral-200/80 bg-white p-5 shadow-xs sm:p-6">
         <Link
           href="/admin/products"
-          className="text-xs font-mono uppercase tracking-wider text-ink-soft hover:text-ink transition-colors"
+          className="text-xs font-semibold text-neutral-600 transition-colors hover:text-neutral-900"
         >
           ← Back to Products
         </Link>
-        <h1 className="type-display mt-3 text-3xl sm:text-4xl text-ink">
+        <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl">
           Edit Product {isValidId ? `#${productId}` : ""}
         </h1>
       </div>
 
       {loading ? (
-        <div className="border border-border bg-paper p-10 text-center text-xs font-mono text-ink-soft">
+        <div className="rounded-2xl border border-neutral-200/80 bg-white p-10 text-center text-xs text-neutral-500 shadow-xs">
           Loading product record...
         </div>
       ) : error || !product ? (
         <div
           role="alert"
-          className="border border-error/40 bg-paper p-8 text-center"
+          className="rounded-2xl border border-red-200 bg-white p-8 text-center shadow-xs"
         >
-          <p className="type-label text-xs tracking-widest text-error">
+          <p className="text-xs font-bold uppercase tracking-widest text-red-700">
             {error || "Product not found."}
           </p>
           <div className="mt-5 flex items-center justify-center gap-3">
@@ -98,14 +98,14 @@ export default function AdminEditProductPage() {
               <button
                 type="button"
                 onClick={loadProduct}
-                className="type-label px-5 py-2.5 bg-ink text-paper text-xs tracking-wider hover:bg-terracotta transition-colors cursor-pointer"
+                className="min-h-11 rounded-xl bg-[#0E0E12] px-5 text-xs font-semibold text-white transition-colors hover:bg-[#944434] cursor-pointer"
               >
                 Retry
               </button>
             )}
             <Link
               href="/admin/products"
-              className="type-label px-5 py-2.5 border border-border-strong text-ink text-xs tracking-wider hover:border-ink transition-colors"
+              className="inline-flex min-h-11 items-center rounded-xl border border-neutral-300 bg-white px-5 text-xs font-semibold text-neutral-800 transition-colors hover:bg-neutral-50"
             >
               Return to Products
             </Link>

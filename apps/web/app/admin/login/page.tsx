@@ -17,7 +17,7 @@ export default function AdminLoginPage() {
     adminMe()
       .then((admin) => {
         if (!cancelled && admin) {
-          router.replace("/admin/products");
+          router.replace("/admin/dashboard");
         }
       })
       .catch(() => {
@@ -40,7 +40,7 @@ export default function AdminLoginPage() {
     setSubmitting(true);
     try {
       await adminLogin(email.trim(), password);
-      router.replace("/admin/products");
+      router.replace("/admin/dashboard");
       router.refresh();
     } catch (err) {
       if (err instanceof ApiError) {
@@ -53,24 +53,35 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <section className="mx-auto max-w-md px-4 py-16 sm:py-24">
-      <div className="border-2 border-ink bg-paper p-7 sm:p-9 shadow-sm">
-        <div className="border-b border-border pb-5">
-          <p className="type-label text-[11px] tracking-widest text-terracotta">
+    <section className="flex min-h-screen items-center justify-center bg-[#F8F9FA] px-4 py-12">
+      <div className="w-full max-w-md rounded-2xl border border-neutral-200/90 bg-white p-8 shadow-sm">
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-neutral-200 bg-[#0E0E12] p-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/logoDevs.png"
+              alt="ClothesDev"
+              width={40}
+              height={40}
+              className="h-full w-full object-contain brightness-0 invert"
+            />
+          </div>
+          <p className="text-[11px] font-bold uppercase tracking-widest text-[#944434]">
             ClothesDev Operations
           </p>
-          <h1 className="type-display mt-2 text-3xl text-ink">Admin Sign In</h1>
-          <p className="mt-2 text-xs text-ink-soft leading-relaxed">
-            Sign in with your administrator credentials to manage catalog
-            inventory and review customer orders.
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-neutral-900">
+            Admin Portal
+          </h1>
+          <p className="mt-1.5 text-xs text-neutral-600">
+            Sign in with your administrator credentials to manage products and orders.
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           {error && (
             <div
               role="alert"
-              className="border border-error/40 bg-error/5 px-3.5 py-2.5 text-xs font-mono text-error"
+              className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800"
             >
               {error}
             </div>
@@ -79,7 +90,7 @@ export default function AdminLoginPage() {
           <div>
             <label
               htmlFor="admin-email"
-              className="block text-[11px] font-mono uppercase tracking-wider text-ink-soft mb-1.5"
+              className="mb-1.5 block text-xs font-semibold text-neutral-700"
             >
               Email Address
             </label>
@@ -91,14 +102,14 @@ export default function AdminLoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@clothes-shop.com"
-              className="w-full h-11 border border-border-strong bg-canvas px-3 text-sm font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
+              className="h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0E0E12] focus:outline-none focus:ring-2 focus:ring-[#0E0E12]/10"
             />
           </div>
 
           <div>
             <label
               htmlFor="admin-password"
-              className="block text-[11px] font-mono uppercase tracking-wider text-ink-soft mb-1.5"
+              className="mb-1.5 block text-xs font-semibold text-neutral-700"
             >
               Password
             </label>
@@ -110,25 +121,25 @@ export default function AdminLoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter password"
-              className="w-full h-11 border border-border-strong bg-canvas px-3 text-sm font-mono text-ink focus:border-ink focus:bg-paper focus:outline-none"
+              className="h-11 w-full rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0E0E12] focus:outline-none focus:ring-2 focus:ring-[#0E0E12]/10"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="type-label w-full h-12 bg-ink text-paper text-xs tracking-widest hover:bg-terracotta transition-colors disabled:opacity-50 cursor-pointer"
+            className="h-11 w-full rounded-xl bg-[#0E0E12] text-xs font-semibold text-white transition-colors hover:bg-[#944434] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0E0E12] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
-            {submitting ? "Signing In..." : "Sign In to Admin Portal"}
+            {submitting ? "Signing In..." : "Sign In"}
           </button>
         </form>
 
-        <div className="mt-6 pt-5 border-t border-border text-center">
+        <div className="mt-6 border-t border-neutral-100 pt-5 text-center">
           <Link
             href="/"
-            className="text-xs font-mono text-ink-soft hover:text-ink underline underline-offset-4 transition-colors"
+            className="text-xs font-medium text-neutral-600 underline underline-offset-4 transition-colors hover:text-neutral-900"
           >
-            ← Back to Storefront
+            Back to Storefront
           </Link>
         </div>
       </div>

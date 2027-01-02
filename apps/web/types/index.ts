@@ -280,6 +280,9 @@ export type CheckoutConfig = {
 export type AdminListParams = {
   q?: string;
   status?: string;
+  paymentMethod?: string;
+  dateFrom?: string;
+  dateTo?: string;
   page?: number;
   perPage?: number;
 };
@@ -296,6 +299,11 @@ export type AdminProductsResponse = AdminPageMeta & {
   summary: { active: number; inactive: number; lowStock: number };
 };
 
+export type AdminOrderStatusCounts = Record<
+  "all" | CanonicalOrderStatus,
+  number
+>;
+
 export type AdminOrdersResponse = AdminPageMeta & {
   orders: Order[];
   summary: {
@@ -304,6 +312,73 @@ export type AdminOrdersResponse = AdminPageMeta & {
     unpaidCodTotal: number;
     unpaidCodCount: number;
   };
+  statusCounts?: AdminOrderStatusCounts;
+};
+
+export type AdminAnalyticsRange = "7d" | "30d" | "90d";
+
+export type AdminDashboardSummary = {
+  paidRevenue: number;
+  paidOrders: number;
+  totalOrders: number;
+  pendingPaymentOrders: number;
+  processingOrders: number;
+  shippedOrders: number;
+  deliveredOrders: number;
+  cancelledOrders: number;
+  unpaidCodTotal: number;
+  unpaidCodCount: number;
+  refundedAmount: number;
+  activeProducts: number;
+  inactiveProducts: number;
+  lowStockProducts: number;
+  lowStockSizes: number;
+  outOfStockProducts: number;
+  lowStockThreshold: number;
+};
+
+export type AdminDailySalesPoint = {
+  date: string;
+  revenue: number;
+  orders: number;
+};
+
+export type AdminSalesAnalytics = {
+  range: AdminAnalyticsRange;
+  from: string;
+  to: string;
+  timezone: string;
+  grossRevenue: number;
+  paidOrders: number;
+  averageOrderValue: number;
+  dailySales: AdminDailySalesPoint[];
+};
+
+export type AdminTopProduct = {
+  productId: number | null;
+  title: string;
+  thumbnail: string;
+  unitsSold: number;
+  orderCount: number;
+  grossRevenue: number;
+  currentStock: number | null;
+};
+
+export type AdminLowStockItem = {
+  id: number;
+  title: string;
+  thumbnail: string;
+  stock: number;
+  category: string | null;
+  lowSizes: Array<{ sizeLabel: string; stock: number }>;
+};
+
+export type AdminDashboardResponse = {
+  summary: AdminDashboardSummary;
+  sales: AdminSalesAnalytics;
+  recentOrders: Order[];
+  topProducts: AdminTopProduct[];
+  lowStockItems: AdminLowStockItem[];
 };
 
 export type AdminProductPayload = {

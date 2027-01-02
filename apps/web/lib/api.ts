@@ -1,6 +1,8 @@
 import {
   AdminAlert,
   AdminAlertsResponse,
+  AdminAnalyticsRange,
+  AdminDashboardResponse,
   AdminRealtimeConfig,
   AdminListParams,
   AdminOrdersResponse,
@@ -392,9 +394,27 @@ function buildAdminListQuery(params: AdminListParams): string {
   return buildQueryString({
     q: params.q,
     status: params.status,
+    payment_method: params.paymentMethod,
+    date_from: params.dateFrom,
+    date_to: params.dateTo,
     page: params.page ? String(params.page) : undefined,
     per_page: params.perPage ? String(params.perPage) : undefined,
   });
+}
+
+export async function adminGetDashboard(params?: {
+  range?: AdminAnalyticsRange;
+  lowStockThreshold?: number;
+}): Promise<AdminDashboardResponse> {
+  const query = buildQueryString({
+    range: params?.range,
+    low_stock_threshold: params?.lowStockThreshold
+      ? String(params.lowStockThreshold)
+      : undefined,
+  });
+  return clientFetch<AdminDashboardResponse>(
+    `/api/admin/analytics/dashboard${query}`
+  );
 }
 
 export async function adminGetProducts(

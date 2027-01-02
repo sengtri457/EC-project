@@ -52,6 +52,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     )
 
     from app.routes.admin_alerts import admin_alerts_bp
+    from app.routes.admin_analytics import admin_analytics_bp
     from app.routes.admin_auth import admin_auth_bp
     from app.routes.admin_orders import admin_orders_bp
     from app.routes.admin_products import admin_products_bp
@@ -71,6 +72,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(admin_products_bp)
     app.register_blueprint(admin_orders_bp)
     app.register_blueprint(admin_alerts_bp)
+    app.register_blueprint(admin_analytics_bp)
     register_cli(app)
 
     @app.get("/")

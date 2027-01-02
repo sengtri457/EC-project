@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import AdminGuard from "@/components/admin/AdminGuard";
 
 export const metadata: Metadata = {
-  title: "Admin Portal | ClothesDev",
+  title: "Admin Portal",
   description: "Manage ClothesDev product inventory and customer order history.",
   robots: {
     index: false,
