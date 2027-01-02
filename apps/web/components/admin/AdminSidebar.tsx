@@ -143,7 +143,9 @@ export default function AdminSidebar({
       >
         <div
           className={`flex h-20 shrink-0 items-center border-b border-neutral-800/80 px-4 ${
-            isCollapsed ? "lg:justify-center justify-between" : "justify-between"
+            isCollapsed
+              ? "justify-between lg:flex-col lg:justify-center lg:gap-1.5 lg:px-2 lg:py-2"
+              : "justify-between"
           }`}
         >
           <Link
@@ -151,7 +153,11 @@ export default function AdminSidebar({
             onClick={onClose}
             className="flex min-w-0 items-center gap-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white rounded-xl"
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 ${
+                isCollapsed ? "lg:h-9 lg:w-9" : ""
+              }`}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/images/logoDevs.png"
@@ -187,7 +193,9 @@ export default function AdminSidebar({
             onClick={onToggleCollapse}
             title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="hidden h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:flex cursor-pointer"
+            className={`hidden items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:flex cursor-pointer ${
+              isCollapsed ? "lg:h-6 lg:w-9" : "h-8 w-8"
+            }`}
           >
             <svg
               className={`h-4 w-4 transition-transform duration-200 ${isCollapsed ? "rotate-180" : ""}`}

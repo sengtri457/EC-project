@@ -266,7 +266,7 @@ export default function SalesTrajectoryChart({
                     fill="#6B7280"
                     className="font-mono"
                   >
-                    ${tick.value >= 1000 ? `${(tick.value / 1000).toFixed(1)}k` : Math.round(tick.value)}
+                    ${tick.value >= 1000 ? `${(tick.value / 1000).toFixed(1)}k` : Number.isInteger(tick.value) ? tick.value : tick.value.toFixed(1)}
                   </text>
                 </g>
               ))}
