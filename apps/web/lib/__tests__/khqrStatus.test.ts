@@ -125,6 +125,63 @@ describe("interpretKhqrVerification", () => {
     expect(geoBlocked.errorMessage).toContain("Cambodia IP");
   });
 
+  it("pauses polling on structured 401/errorCode 6 even without keyword text", () => {
+    const byHttpStatus = interpretKhqrVerification(false, {
+      configured: true,
+      paid: false,
+      status: "ERROR",
+      httpStatus: 401,
+      error: "Request rejected by gateway.",
+    });
+    expect(byHttpStatus.shouldPausePolling).toBe(true);
+    expect(byHttpStatus.statusMessage).toContain("paused");
+    expect(byHttpStatus.errorMessage).toBe("Request rejected by gateway.");
+
+    const byErrorCode = interpretKhqrVerification(false, {
+      configured: true,
+      paid: false,
+      status: "ERROR",
+      errorCode: 6,
+      error: "Token verification failed.",
+    });
+    expect(byErrorCode.shouldPausePolling).toBe(true);
+    expect(byErrorCode.statusMessage).toContain("paused");
+    expect(byErrorCode.errorMessage).toBe("Token verification failed.");
+  });
+
+  it("pauses polling on Bakong 503 service unavailable and maintenance errors", () => {
+    const unavailable = interpretKhqrVerification(false, {
+      configured: true,
+      paid: false,
+      status: "ERROR",
+      httpStatus: 503,
+      errorCode: 20,
+      error:
+        "Bakong service unavailable (HTTP 503): Service is currently unavailable. Please try again later.",
+    });
+    expect(unavailable).toEqual({
+      statusMessage:
+        "Bakong payment verification is temporarily unavailable (503). Automatic checks are paused — click Check Payment Status to retry.",
+      errorMessage:
+        "Bakong service unavailable (HTTP 503): Service is currently unavailable. Please try again later.",
+      shouldPausePolling: true,
+    });
+
+    const maintenance = interpretKhqrVerification(false, {
+      configured: true,
+      paid: false,
+      status: "ERROR",
+      error: "Service maintenance: Service is currently undergoing maintenance.",
+    });
+    expect(maintenance).toEqual({
+      statusMessage:
+        "Bakong payment verification is temporarily unavailable (503). Automatic checks are paused — click Check Payment Status to retry.",
+      errorMessage:
+        "Service maintenance: Service is currently undergoing maintenance.",
+      shouldPausePolling: true,
+    });
+  });
+
   it("keeps polling on transient errors and provides fallback message when error detail is missing", () => {
     const timeout = interpretKhqrVerification(false, {
       configured: true,

@@ -124,6 +124,11 @@ export default function KhqrPaymentPanel({
         if (err instanceof ApiError && err.status === 409) {
           setAutoPollPaused(true);
           void notifyExpired();
+        } else if (err instanceof ApiError && err.status === 503) {
+          setAutoPollPaused(true);
+          setStatusMessage(
+            "Payment verification service is temporarily unavailable (503). Automatic checks are paused — click Check Payment Status to retry."
+          );
         }
       } finally {
         inFlightRef.current = false;
