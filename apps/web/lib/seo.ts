@@ -2,7 +2,7 @@ import { FREE_PP_SHIPPING_THRESHOLD } from "@/lib/pricing";
 import type { Product } from "@/types";
 
 export const SITE_NAME = "ClothesDev";
-export const CONTACT_EMAIL = "concierge@clothesdev.com";
+export const CONTACT_EMAIL = "sengtri457@gmail.com";
 export const SITE_DEFAULT_TITLE = "ClothesDev | Minimalism in Everyday Wear";
 export const SITE_DEFAULT_DESCRIPTION =
   "Curated wardrobe essentials crafted from breathable sustainable fabrics for everyday wear, with Phnom Penh express delivery and Bakong KHQR checkout.";
