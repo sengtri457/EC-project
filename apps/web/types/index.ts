@@ -178,6 +178,8 @@ export type KhqrVerification = {
   status: string;
   message?: string;
   error?: string;
+  httpStatus?: number;
+  errorCode?: number;
 };
 
 export type CapsuleMeta = {

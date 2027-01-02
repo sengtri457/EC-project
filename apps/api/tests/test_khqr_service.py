@@ -103,20 +103,27 @@ def test_check_bakong_payment_returns_unconfigured_when_token_empty():
     assert "not configured" in result["message"].lower()
 
 
+class FakeResponse:
+    def __init__(self, status_code: int, payload=None, json_error: bool = False):
+        self.status_code = status_code
+        self._payload = payload
+        self._json_error = json_error
+
+    def json(self):
+        if self._json_error:
+            raise ValueError("Invalid JSON")
+        return self._payload
+
+
 def test_check_bakong_payment_uses_nbc_mode_and_handles_statuses(monkeypatch):
     calls = []
+    state: dict = {"response": FakeResponse(200, {"responseCode": 0, "data": {"hash": "abc"}})}
 
-    class FakeKHQR:
-        def __init__(self, bakong_token=None, base_url=None, token=None):
-            self.base_url = base_url or "https://api-bakong.nbc.gov.kh/v1"
-            self.token = token or bakong_token
-            calls.append((self.base_url, self.token))
+    def fake_post(url, json=None, headers=None, timeout=None):
+        calls.append((url, json, headers, timeout))
+        return state["response"]
 
-        def check_payment(self, md5_hash):
-            return state["response"]
-
-    state = {"response": "PAID"}
-    monkeypatch.setattr(khqr_service, "KHQR", FakeKHQR)
+    monkeypatch.setattr(khqr_service.requests, "post", fake_post)
 
     paid = check_bakong_payment(
         "b" * 32,
@@ -124,32 +131,152 @@ def test_check_bakong_payment_uses_nbc_mode_and_handles_statuses(monkeypatch):
         api_token="test-token",
     )
     assert paid == {"configured": True, "paid": True, "status": "PAID"}
-    assert calls[-1] == ("https://api-bakong.nbc.gov.kh/v1", "test-token")
+    assert calls[-1][0] == "https://api-bakong.nbc.gov.kh/v1/check_transaction_by_md5"
+    assert calls[-1][1] == {"md5": "b" * 32}
+    assert calls[-1][2]["Authorization"] == "Bearer test-token"
 
-    state["response"] = "UNPAID"
+    state["response"] = FakeResponse(
+        200,
+        {
+            "responseCode": 1,
+            "errorCode": 1,
+            "responseMessage": "Transaction could not be found.",
+        },
+    )
     unpaid = check_bakong_payment(
         "b" * 32,
         api_base_url="https://api-bakong.nbc.gov.kh/v1",
         api_token="test-token",
     )
     assert unpaid == {"configured": True, "paid": False, "status": "UNPAID"}
-    assert calls[-1] == ("https://api-bakong.nbc.gov.kh/v1", "test-token")
+    assert calls[-1][0] == "https://api-bakong.nbc.gov.kh/v1/check_transaction_by_md5"
 
-    def raising_check(self, md5_hash):
-        raise ValueError("Unauthorized")
-
-    monkeypatch.setattr(FakeKHQR, "check_payment", raising_check)
-    err = check_bakong_payment(
+    state["response"] = FakeResponse(
+        200,
+        {
+            "responseCode": 1,
+            "errorCode": 3,
+            "responseMessage": "Transaction failed.",
+        },
+    )
+    failed = check_bakong_payment(
         "b" * 32,
         api_base_url="https://api-bakong.nbc.gov.kh",
         api_token="test-token",
     )
-    assert err == {
-        "configured": True,
-        "paid": False,
-        "status": "ERROR",
-        "error": "Unauthorized",
-    }
+    assert failed == {"configured": True, "paid": False, "status": "UNPAID"}
+
+
+def test_check_bakong_payment_surfaces_nbc_503_and_error_codes(monkeypatch):
+    state: dict = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        return state["response"]
+
+    monkeypatch.setattr(khqr_service.requests, "post", fake_post)
+
+    # HTTP 503 with valid Bakong JSON body (errorCode 20)
+    state["response"] = FakeResponse(
+        503,
+        {
+            "responseCode": 1,
+            "responseMessage": "Service is currently unavailable. Please try again later.",
+            "errorCode": 20,
+            "data": None,
+        },
+    )
+    unavailable = check_bakong_payment(
+        "e" * 32,
+        api_base_url="https://api-bakong.nbc.gov.kh",
+        api_token="test-token",
+    )
+    assert unavailable["configured"] is True
+    assert unavailable["paid"] is False
+    assert unavailable["status"] == "ERROR"
+    assert unavailable["httpStatus"] == 503
+    assert unavailable["errorCode"] == 20
+    assert "503" in unavailable["error"].lower()
+    assert "unavailable" in unavailable["error"].lower()
+
+    # HTTP 503 with non-JSON body
+    state["response"] = FakeResponse(503, json_error=True)
+    unavailable_html = check_bakong_payment(
+        "e" * 32,
+        api_base_url="https://api-bakong.nbc.gov.kh",
+        api_token="test-token",
+    )
+    assert unavailable_html["status"] == "ERROR"
+    assert unavailable_html["httpStatus"] == 503
+    assert "503" in unavailable_html["error"]
+
+    # HTTP 401 with Bakong errorCode 6
+    state["response"] = FakeResponse(
+        401,
+        {
+            "responseCode": 1,
+            "responseMessage": "Unauthorized",
+            "errorCode": 6,
+            "data": None,
+        },
+    )
+    unauthorized = check_bakong_payment(
+        "e" * 32,
+        api_base_url="https://api-bakong.nbc.gov.kh",
+        api_token="test-token",
+    )
+    assert unauthorized["status"] == "ERROR"
+    assert unauthorized["httpStatus"] == 401
+    assert unauthorized["errorCode"] == 6
+    assert "expired" in unauthorized["error"].lower()
+
+    # HTTP 403 with HTML body (geo-block)
+    state["response"] = FakeResponse(403, json_error=True)
+    forbidden = check_bakong_payment(
+        "e" * 32,
+        api_base_url="https://api-bakong.nbc.gov.kh",
+        api_token="test-token",
+    )
+    assert forbidden["status"] == "ERROR"
+    assert forbidden["httpStatus"] == 403
+    assert "cambodia ip" in forbidden["error"].lower()
+
+    # HTTP 200 with Bakong errorCode 6 (Unauthorized)
+    state["response"] = FakeResponse(
+        200,
+        {
+            "responseCode": 1,
+            "responseMessage": "Unauthorized",
+            "errorCode": 6,
+            "data": None,
+        },
+    )
+    unauth_200 = check_bakong_payment(
+        "e" * 32,
+        api_base_url="https://api-bakong.nbc.gov.kh",
+        api_token="test-token",
+    )
+    assert unauth_200["status"] == "ERROR"
+    assert unauth_200["errorCode"] == 6
+    assert "expired" in unauth_200["error"].lower()
+
+    # HTTP 200 with Bakong errorCode 20 (Service unavailable)
+    state["response"] = FakeResponse(
+        200,
+        {
+            "responseCode": 1,
+            "responseMessage": "Service is currently unavailable. Please try again later.",
+            "errorCode": 20,
+            "data": None,
+        },
+    )
+    unavail_200 = check_bakong_payment(
+        "e" * 32,
+        api_base_url="https://api-bakong.nbc.gov.kh",
+        api_token="test-token",
+    )
+    assert unavail_200["status"] == "ERROR"
+    assert unavail_200["errorCode"] == 20
+    assert "unavailable" in unavail_200["error"].lower()
 
 
 def test_check_bakong_payment_supports_custom_base_url(monkeypatch):
@@ -181,6 +308,20 @@ def test_check_bakong_payment_supports_custom_base_url(monkeypatch):
 
 
 def test_check_bakong_payment_catches_network_errors(monkeypatch):
+    def timeout_post(url, json=None, headers=None, timeout=None):
+        raise requests.Timeout("Bakong API timed out")
+
+    monkeypatch.setattr(khqr_service.requests, "post", timeout_post)
+    nbc_result = check_bakong_payment(
+        "d" * 32,
+        api_base_url="https://api-bakong.nbc.gov.kh",
+        api_token="test-token",
+    )
+    assert nbc_result["configured"] is True
+    assert nbc_result["paid"] is False
+    assert nbc_result["status"] == "ERROR"
+    assert "timed out" in nbc_result["error"].lower()
+
     class FailingKHQR:
         def __init__(self, bakong_token=None, base_url=None, token=None):
             pass
@@ -189,15 +330,15 @@ def test_check_bakong_payment_catches_network_errors(monkeypatch):
             raise requests.Timeout("Bakong API timed out")
 
     monkeypatch.setattr(khqr_service, "KHQR", FailingKHQR)
-    result = check_bakong_payment(
+    relay_result = check_bakong_payment(
         "d" * 32,
-        api_base_url="https://api-bakong.nbc.gov.kh",
+        api_base_url="https://relay.example.com",
         api_token="test-token",
     )
-    assert result["configured"] is True
-    assert result["paid"] is False
-    assert result["status"] == "ERROR"
-    assert "timed out" in result["error"].lower()
+    assert relay_result["configured"] is True
+    assert relay_result["paid"] is False
+    assert relay_result["status"] == "ERROR"
+    assert "timed out" in relay_result["error"].lower()
 
 
 def test_build_config_supports_bakong_env_aliases_and_precedence(monkeypatch):

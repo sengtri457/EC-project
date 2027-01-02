@@ -9,6 +9,9 @@ export interface KhqrVerificationUiState {
 const FATAL_BAKONG_ERROR_PATTERN =
   /\b(401|403|unauthorized|expired|cambodia ip|blocked|restricted|store configuration)\b/i;
 
+const SERVICE_UNAVAILABLE_PATTERN =
+  /\b(503|service\s+(?:is\s+)?(?:currently\s+)?unavailable|service maintenance|undergoing maintenance)\b/i;
+
 export function getInitialKhqrStatusMessage(
   khqr: Pick<KhqrPayload, "mode" | "allowDemoConfirm">
 ): string {
@@ -46,13 +49,36 @@ export function interpretKhqrVerification(
     const detail =
       verification.error?.trim() ||
       "Unable to verify payment status with Bakong right now.";
-    const isFatal = FATAL_BAKONG_ERROR_PATTERN.test(detail);
+    const isFatal =
+      verification.httpStatus === 401 ||
+      verification.httpStatus === 403 ||
+      verification.errorCode === 6 ||
+      FATAL_BAKONG_ERROR_PATTERN.test(detail);
+    if (isFatal) {
+      return {
+        statusMessage:
+          "Automatic Bakong verification paused due to an API configuration or access error. Click Check Payment Status to retry.",
+        errorMessage: detail,
+        shouldPausePolling: true,
+      };
+    }
+    const isServiceUnavailable =
+      verification.httpStatus === 503 ||
+      verification.errorCode === 20 ||
+      SERVICE_UNAVAILABLE_PATTERN.test(detail);
+    if (isServiceUnavailable) {
+      return {
+        statusMessage:
+          "Bakong payment verification is temporarily unavailable (503). Automatic checks are paused — click Check Payment Status to retry.",
+        errorMessage: detail,
+        shouldPausePolling: true,
+      };
+    }
     return {
-      statusMessage: isFatal
-        ? "Automatic Bakong verification paused due to an API configuration or access error. Click Check Payment Status to retry."
-        : "Could not reach Bakong to verify payment. Click Check Payment Status to retry.",
+      statusMessage:
+        "Could not reach Bakong to verify payment. Click Check Payment Status to retry.",
       errorMessage: detail,
-      shouldPausePolling: isFatal,
+      shouldPausePolling: false,
     };
   }
 
