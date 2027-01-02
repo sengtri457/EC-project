@@ -2,28 +2,32 @@
 
 import Link from "next/link";
 import { useAdminAlerts } from "@/context/AdminAlertsContext";
-import { ALERT_EVENT_CLASSES, getAlertEventLabel } from "@/lib/adminAlerts";
+import { getAlertEventLabel } from "@/lib/adminAlerts";
+import AdminStatusBadge from "@/components/admin/AdminStatusBadge";
 
 export default function AdminAlertToast() {
   const { activeToast, markAsRead, dismissToast } = useAdminAlerts();
 
-  // The live region stays mounted so screen readers announce each new toast.
   return (
     <div
       role="status"
       className="fixed inset-x-4 bottom-4 z-50 sm:left-auto sm:w-[360px]"
     >
       {activeToast && (
-        <div className="border-2 border-ink bg-paper p-4 text-ink shadow-md">
-          <span
-            className={`inline-block border px-1.5 py-0.5 text-[11px] font-mono font-semibold ${ALERT_EVENT_CLASSES[activeToast.eventType]}`}
-          >
-            {getAlertEventLabel(activeToast.eventType)}
-          </span>
-          <p className="mt-1.5 break-all font-mono text-xs font-semibold">
+        <div className="rounded-2xl border border-neutral-200 bg-white p-4 text-neutral-900 shadow-xl">
+          <AdminStatusBadge
+            size="sm"
+            status={
+              activeToast.eventType === "payment_confirmed"
+                ? "delivered"
+                : "pending_payment"
+            }
+            label={getAlertEventLabel(activeToast.eventType)}
+          />
+          <p className="mt-2 break-all font-mono text-xs font-semibold text-neutral-900">
             {activeToast.orderCode}
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+          <p className="mt-1 text-xs leading-relaxed text-neutral-600">
             {activeToast.message}
           </p>
           <div className="mt-3 flex items-center gap-2">
@@ -33,14 +37,14 @@ export default function AdminAlertToast() {
                 void markAsRead(activeToast.id);
                 dismissToast();
               }}
-              className="type-label inline-flex min-h-11 items-center bg-ink px-4 text-[11px] tracking-wider text-paper hover:bg-terracotta transition-colors"
+              className="inline-flex min-h-11 items-center rounded-xl bg-[#0E0E12] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#944434]"
             >
               View Order
             </Link>
             <button
               type="button"
               onClick={dismissToast}
-              className="type-label min-h-11 border border-border-strong px-4 text-[11px] tracking-wider hover:border-ink cursor-pointer"
+              className="min-h-11 rounded-xl border border-neutral-300 bg-white px-4 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 cursor-pointer"
             >
               Dismiss
             </button>

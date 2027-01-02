@@ -8,7 +8,7 @@ interface AdminPaginationProps {
 }
 
 const BUTTON_CLASS =
-  "min-h-[44px] cursor-pointer border border-border-strong bg-paper px-4 uppercase tracking-wider text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40";
+  "min-h-11 cursor-pointer rounded-xl border border-neutral-300 bg-white px-4 text-xs font-semibold text-neutral-800 transition-colors hover:bg-neutral-50 hover:border-neutral-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0E0E12] disabled:cursor-not-allowed disabled:opacity-45";
 
 export default function AdminPagination({
   label,
@@ -22,9 +22,9 @@ export default function AdminPagination({
   return (
     <nav
       aria-label={`${label} pages`}
-      className="flex flex-wrap items-center justify-between gap-3 font-mono text-xs"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200/80 bg-white px-5 py-3 shadow-xs"
     >
-      <p aria-live="polite" className="text-ink-soft">
+      <p aria-live="polite" className="text-xs font-medium text-neutral-600 tabular-nums">
         Page {page} of {pages} ({total} {label})
       </p>
       <div className="flex gap-2">
