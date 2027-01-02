@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import AdminAlertsPanel from "@/components/admin/AdminAlertsPanel";
@@ -13,6 +13,25 @@ import { getStorageItem, setStorageItem } from "@/lib/storage";
 import type { AdminUser } from "@/types";
 
 const SIDEBAR_COLLAPSED_KEY = "clothesdev_admin_sidebar_collapsed";
+const SIDEBAR_EVENT = "clothesdev:admin-sidebar-change";
+
+function subscribeSidebar(onStoreChange: () => void): () => void {
+  const handler = () => onStoreChange();
+  window.addEventListener("storage", handler);
+  window.addEventListener(SIDEBAR_EVENT, handler);
+  return () => {
+    window.removeEventListener("storage", handler);
+    window.removeEventListener(SIDEBAR_EVENT, handler);
+  };
+}
+
+function getSidebarSnapshot(): boolean {
+  return getStorageItem(SIDEBAR_COLLAPSED_KEY, false);
+}
+
+function getSidebarServerSnapshot(): boolean {
+  return false;
+}
 
 interface AdminGuardProps {
   children: React.ReactNode;
@@ -30,18 +49,16 @@ export default function AdminGuard({ children }: AdminGuardProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-
-  useEffect(() => {
-    setSidebarCollapsed(getStorageItem(SIDEBAR_COLLAPSED_KEY, false));
-  }, []);
+  const sidebarCollapsed = useSyncExternalStore(
+    subscribeSidebar,
+    getSidebarSnapshot,
+    getSidebarServerSnapshot
+  );
 
   const handleToggleCollapse = useCallback(() => {
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      setStorageItem(SIDEBAR_COLLAPSED_KEY, next);
-      return next;
-    });
+    const next = !getStorageItem(SIDEBAR_COLLAPSED_KEY, false);
+    setStorageItem(SIDEBAR_COLLAPSED_KEY, next);
+    window.dispatchEvent(new Event(SIDEBAR_EVENT));
   }, []);
 
   const verifySession = useCallback(async () => {

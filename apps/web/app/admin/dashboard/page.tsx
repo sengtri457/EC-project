@@ -24,7 +24,7 @@ export default function AdminDashboardPage() {
   const handledEventRef = useRef(orderEventVersion);
 
   const loadDashboard = useCallback(
-    async ({ silent = false } = {}) => {
+    async (targetRange: AdminAnalyticsRange, { silent = false } = {}) => {
       const loadId = ++latestLoadRef.current;
       const isCurrent = () => loadId === latestLoadRef.current;
       if (silent) {
@@ -34,7 +34,7 @@ export default function AdminDashboardPage() {
         setError(null);
       }
       try {
-        const result = await adminGetDashboard({ range });
+        const result = await adminGetDashboard({ range: targetRange });
         if (!isCurrent()) return;
         setData(result);
         setError(null);
@@ -54,18 +54,62 @@ export default function AdminDashboardPage() {
         }
       }
     },
-    [range]
+    []
   );
 
+  const handleRangeChange = (nextRange: AdminAnalyticsRange) => {
+    if (nextRange === range) return;
+    setRange(nextRange);
+    setLoading(true);
+    setError(null);
+  };
+
   useEffect(() => {
-    void loadDashboard();
-  }, [loadDashboard]);
+    let cancelled = false;
+    const loadId = ++latestLoadRef.current;
+    adminGetDashboard({ range })
+      .then((result) => {
+        if (cancelled || loadId !== latestLoadRef.current) return;
+        setData(result);
+        setError(null);
+      })
+      .catch((err) => {
+        if (cancelled || loadId !== latestLoadRef.current) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load dashboard analytics."
+        );
+      })
+      .finally(() => {
+        if (!cancelled && loadId === latestLoadRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [range]);
 
   useEffect(() => {
     if (handledEventRef.current === orderEventVersion) return;
     handledEventRef.current = orderEventVersion;
-    void loadDashboard({ silent: true });
-  }, [orderEventVersion, loadDashboard]);
+    let cancelled = false;
+    const loadId = ++latestLoadRef.current;
+    adminGetDashboard({ range })
+      .then((result) => {
+        if (cancelled || loadId !== latestLoadRef.current) return;
+        setData(result);
+        setError(null);
+      })
+      .catch(() => {
+        // Keep current metrics visible if a background refresh fails.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orderEventVersion, range]);
 
   const summary = data?.summary;
   const threshold = summary?.lowStockThreshold ?? 5;
@@ -77,7 +121,7 @@ export default function AdminDashboardPage() {
         refundedAmount={summary?.refundedAmount ?? 0}
         realtimeStatus={realtimeStatus}
         refreshing={loading || refreshing}
-        onRefresh={() => void loadDashboard({ silent: Boolean(data) })}
+        onRefresh={() => void loadDashboard(range, { silent: Boolean(data) })}
       />
 
       {error && (
@@ -88,7 +132,7 @@ export default function AdminDashboardPage() {
           <span>{error}</span>
           <button
             type="button"
-            onClick={() => void loadDashboard()}
+            onClick={() => void loadDashboard(range)}
             className="min-h-11 rounded-xl border border-red-300 bg-white px-4 text-xs font-semibold text-red-900 hover:bg-red-50 cursor-pointer"
           >
             Retry
@@ -158,8 +202,8 @@ export default function AdminDashboardPage() {
             range={range}
             loading={loading}
             error={error}
-            onRangeChange={setRange}
-            onRetry={() => void loadDashboard()}
+            onRangeChange={handleRangeChange}
+            onRetry={() => void loadDashboard(range)}
           />
         </div>
         <div className="lg:col-span-1">
@@ -167,7 +211,7 @@ export default function AdminDashboardPage() {
             orders={data?.recentOrders ?? []}
             loading={loading}
             error={error}
-            onRetry={() => void loadDashboard()}
+            onRetry={() => void loadDashboard(range)}
           />
         </div>
       </div>
@@ -179,7 +223,7 @@ export default function AdminDashboardPage() {
             range={range}
             loading={loading}
             error={error}
-            onRetry={() => void loadDashboard()}
+            onRetry={() => void loadDashboard(range)}
           />
         </div>
         <div className="lg:col-span-1">
@@ -188,7 +232,7 @@ export default function AdminDashboardPage() {
             threshold={threshold}
             loading={loading}
             error={error}
-            onRetry={() => void loadDashboard()}
+            onRetry={() => void loadDashboard(range)}
           />
         </div>
       </div>
