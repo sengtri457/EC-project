@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import AdminPagination from "@/components/admin/AdminPagination";
 import AdminProductTable from "@/components/admin/AdminProductTable";
+import AdminStatCard from "@/components/admin/AdminStatCard";
 import { adminDeleteProduct, adminGetProducts } from "@/lib/api";
 import type { AdminProductsResponse } from "@/types";
 
@@ -39,7 +41,7 @@ export default function AdminProductsPage() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      loadProducts();
+      void loadProducts();
     }, 150);
     return () => clearTimeout(timer);
   }, [loadProducts]);
@@ -57,54 +59,55 @@ export default function AdminProductsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="border-b-2 border-ink pb-5 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+    <div className="space-y-6 pb-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="type-label text-[11px] tracking-widest text-ink-soft">
-            Inventory Management
-          </p>
-          <h1 className="type-display mt-1.5 text-3xl sm:text-4xl text-ink">
+          <h1 className="text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl">
             Products
           </h1>
+          <p className="mt-1 text-sm text-neutral-600">
+            Changes persist directly to PostgreSQL and update the SSR storefront.
+          </p>
         </div>
-        <p className="text-xs font-mono text-ink-soft">
-          Changes persist directly to PostgreSQL and update the SSR storefront.
-        </p>
+
+        <Link
+          href="/admin/products/new"
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 self-start rounded-xl bg-[#0E0E12] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#944434] sm:self-auto whitespace-nowrap"
+        >
+          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          Add New Product
+        </Link>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="border border-border bg-paper p-4">
-          <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
-            Matching Products
-          </p>
-          <p className="mt-1.5 text-2xl font-mono font-bold text-ink">
-            {loading ? "-" : (data?.total ?? 0)}
-          </p>
-        </div>
-        <div className="border border-border bg-paper p-4">
-          <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
-            Active
-          </p>
-          <p className="mt-1.5 text-2xl font-mono font-bold text-sage">
-            {summary?.active ?? "-"}
-          </p>
-        </div>
-        <div className="border border-border bg-paper p-4">
-          <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
-            Inactive
-          </p>
-          <p className="mt-1.5 text-2xl font-mono font-bold text-ink-soft">
-            {summary?.inactive ?? "-"}
-          </p>
-        </div>
-        <div className="border border-border bg-paper p-4">
-          <p className="text-[11px] font-mono uppercase tracking-wider text-ink-soft">
-            Low Stock (≤ 5)
-          </p>
-          <p className="mt-1.5 text-2xl font-mono font-bold text-terracotta">
-            {summary?.lowStock ?? "-"}
-          </p>
-        </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AdminStatCard
+          title="Matching Products"
+          value={data?.total ?? 0}
+          icon="products"
+          loading={loading}
+        />
+        <AdminStatCard
+          title="Active"
+          value={summary?.active ?? 0}
+          icon="products"
+          loading={loading}
+        />
+        <AdminStatCard
+          title="Inactive"
+          value={summary?.inactive ?? 0}
+          icon="orders"
+          loading={loading}
+        />
+        <AdminStatCard
+          title="Low Stock (≤ 5)"
+          value={summary?.lowStock ?? 0}
+          badgeText={summary && summary.lowStock > 0 ? "Needs Restock" : undefined}
+          badgeTone="warning"
+          icon="alert"
+          loading={loading}
+        />
       </div>
 
       <AdminProductTable
@@ -122,7 +125,7 @@ export default function AdminProductsPage() {
           setPage(1);
         }}
         onDeleteProduct={handleDeleteProduct}
-        onRetry={loadProducts}
+        onRetry={() => void loadProducts()}
       />
 
       {data && !error && (
